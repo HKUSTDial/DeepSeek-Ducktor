@@ -2,7 +2,6 @@
   "name": "deepseek-ducktor",
   "version": "0.2.4",
   "description": "Ducktor, the research mentor that explains why, as a native DeepSeek Harness plugin.",
-  "private": true,
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -30,6 +29,10 @@
     "dsh": ">=0.2.1-rc.2 <0.3.0-0"
   },
   "license": "MIT AND CC-BY-NC-SA-4.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HKUSTDial/DeepSeek-Ducktor.git"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
