@@ -160,11 +160,11 @@ The package name on npm is `deepseek-ducktor`. Choose one of the three methods b
 
   The first line installs for `dsh web` in the browser, the second for `dsh` typed in a terminal (headless). If you use only one of them, run only that line. Install for each profile separately; `pnpm` must be on PATH. The Desktop profile is named `desktop`; follow the last paragraph of way 3 and replace the path with `deepseek-ducktor`.
 
-We tested the command-line method (headless). We did not install with the plugin market or the plugin page.
+We tested the command-line method (headless). We did not run the plugin market or the plugin page (install or update).
 
 When you install from the command line, pnpm prints a `peerDependencies` WARN ("Issues with peer dependencies found" or "This might cause issues in your project"). The missing packages are the plugin's peerDependencies (`@deepseek-ai/cordis`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-skill`, `@deepseek-ai/schemastery`). dsh provides them at run time, so you can ignore this warning, and the lines suggesting a pnpm upgrade as well.
 
-To uninstall, click "卸载" (Uninstall) on the plugin page, or run `dsh plugin --profile <name> remove deepseek-ducktor`. For a new version: if you installed from the plugin market, update it in the market. If it is installed in the web or desktop profile (command-line installs included) and the plugin page shows "可更新" (update available), click "更新" (Update); the note "其他插件请先卸载再安装新版" (uninstall other plugins before installing a new version) in the install box of the plugin page does not apply to package-name installs. If it is installed in the headless profile, uninstall, then install by package name again. By default pnpm does not install a version published less than a day ago (minimumReleaseAge); you then get the previous version.
+To uninstall, click "卸载" (Uninstall) on the plugin page, or run `dsh plugin --profile <name> remove deepseek-ducktor`. For a new version: if you installed from the plugin market, update it in the market. If it is installed in the web or desktop profile (command-line installs included) and the plugin page shows "可更新" (update available), click "更新" (Update); the note "其他插件请先卸载再安装新版" (uninstall other plugins before installing a new version) in the install box of the plugin page does not apply to package-name installs. If it is installed in the headless profile, uninstall, then install by package name again. When you install by package name again, by default pnpm does not install a version published less than a day ago (minimumReleaseAge); you get the newest version published at least a day ago.
 
 ### Way 2: the plugin page with a local path (Web, Desktop)
 

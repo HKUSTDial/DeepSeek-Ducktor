@@ -159,11 +159,11 @@ DeepSeek-Ducktor 并不替换你现有的模型，而是作为一套规则、技
 
   第一行装给浏览器里的 `dsh web`，第二行装给终端里直接敲的 `dsh`（headless）。只用其中一种，就只跑那一行。每个 profile 单独装，需要 PATH 上有 `pnpm`。Desktop 的 profile 名是 `desktop`，做法见方式三最后一段，把路径换成 `deepseek-ducktor`。
 
-命令行这种做法实际装过（headless）；插件市场和插件页这两种做法没有实际装过。
+命令行这种做法实际装过（headless）；插件市场和插件页（安装、更新）这两种做法没有实际跑过。
 
 用命令行装的时候，pnpm 会打一段 `peerDependencies` 的 WARN（原文是「Issues with peer dependencies found」或「This might cause issues in your project」）。缺的是插件的 peerDependencies（`@deepseek-ai/cordis`、`@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-skill`、`@deepseek-ai/schemastery`），dsh 运行时会提供这几个包，这段警告可以不管；它提示升级 pnpm 的那几行也不用管。
 
-卸载：在插件页点「卸载」，或运行 `dsh plugin --profile <名字> remove deepseek-ducktor`。出了新版：用插件市场装的，在市场里更新。装在 web、desktop profile 里的（包括用命令行装的），插件页显示「可更新」时，点「更新」；插件页安装框里「其他插件请先卸载再安装新版」那句提示，不适用于按包名装的插件。装在 headless profile 里的，先卸载，再按包名装一次。发布不满一天的版本，pnpm 默认不装（minimumReleaseAge），这时装上的是上一版。
+卸载：在插件页点「卸载」，或运行 `dsh plugin --profile <名字> remove deepseek-ducktor`。出了新版：用插件市场装的，在市场里更新。装在 web、desktop profile 里的（包括用命令行装的），插件页显示「可更新」时，点「更新」；插件页安装框里「其他插件请先卸载再安装新版」那句提示，不适用于按包名装的插件。装在 headless profile 里的，先卸载，再按包名装一次。按包名重装时，发布不满一天的版本，pnpm 默认不装（minimumReleaseAge），装上的是发布满一天的最新一版。
 
 ### 方式二：插件页填本机路径（Web、Desktop）
 
