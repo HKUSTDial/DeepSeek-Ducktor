@@ -3,7 +3,8 @@
 //   node scripts/check-npm-mirrors.mjs <version> <sha256 of deepseek-ducktor.tgz>
 // Registries: npmjs, the Tencent mirror (dsh-market's registry for the China download region) and npmmirror.
 // For each: packument status, latest tag, whether the version is listed, and the sha256 of its tarball.
-// Exit code 0 only when npmjs and Tencent both serve the same bytes; npmmirror is reported, not required.
+// On npmjs also: no gitHead, _resolved or _from in the public manifest, and latest = <version> for a release.
+// Exit code 0 only when npmjs and Tencent both pass; npmmirror is reported, not required.
 // On hosts where IPv6 is broken, Node may give up on a slow IPv4 connect: run with
 // NODE_OPTIONS=--network-family-autoselection-attempt-timeout=2000.
 import { createHash } from 'node:crypto'
@@ -39,6 +40,11 @@ for (const [name, { base, required }] of Object.entries(REGISTRIES)) {
   const v = doc.versions?.[version]
   console.log(`${name}: packument 200 (${p.ms} ms) latest=${doc['dist-tags']?.latest} versions=${Object.keys(doc.versions || {}).join(',')}`)
   if (!v) { fail(`  ${version} not listed yet`); continue }
+  if (name === 'npmjs') {
+    const leaked = ['gitHead', '_resolved', '_from'].filter(k => k in v)
+    if (leaked.length) fail(`  the public manifest has ${leaked.join(', ')}`)
+    if (!version.includes('-') && doc['dist-tags']?.latest !== version) fail(`  latest is ${doc['dist-tags']?.latest}, not ${version}`)
+  }
   const t = await get(v.dist.tarball)
   if (t.status !== 200) { fail(`  tarball ${t.status} (${t.ms} ms) ${v.dist.tarball}`); continue }
   const sha = createHash('sha256').update(t.body).digest('hex')

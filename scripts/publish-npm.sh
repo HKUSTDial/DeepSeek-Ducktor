@@ -33,10 +33,12 @@
 #                               use this local tarball instead of the Release asset; its sha256 must be
 #                               EXPECT_SHA256. Skips the download and the tag pack. For a release whose
 #                               npm tarball is not the Release asset (0.2.4 only).
+#   DIST_TAG=<tag>              required for a prerelease version (e.g. next); a release always goes to latest
 #   POLL_MINUTES=<n>            how long to wait for the version on the registry after publishing (default 10)
-#   Proxy variables (https_proxy etc.) are used as set; the script does not change them.
+#   Proxy variables (https_proxy etc.) are used as set. npm_config_* variables are removed, so that
+#   e.g. npm_config_tag or npm_config_dry_run cannot change the publish.
 #
-# Needs: bash, git, curl, tar, sha1sum, sha256sum, node 18+ and npm 10 on PATH (tested with node 22.22.1,
+# Needs: bash, git, grep, curl, tar, sha1sum, sha256sum, node 18+ and npm 10 on PATH (tested with node 22.22.1,
 # npm 10.9.4), network access to github.com and registry.npmjs.org.
 set -euo pipefail
 umask 077
@@ -53,6 +55,15 @@ VERSION=${1:-}
 [ $# -eq 1 ] || usage
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || usage
 TAG=v$VERSION
+if [[ $VERSION == *-* ]]; then
+  # npm would put a prerelease on latest, which an install without a version takes
+  DIST=${DIST_TAG:-}
+  [ "${PACK_ONLY:-}" = 1 ] || { [ -n "$DIST" ] && [ "$DIST" != latest ]; } || die "$VERSION is a prerelease: set DIST_TAG to a tag other than latest (e.g. next)"
+else
+  DIST=latest
+  [ -z "${DIST_TAG:-}" ] || [ "$DIST_TAG" = latest ] || die "$VERSION is a release; it goes to latest, DIST_TAG must not be set"
+fi
+while IFS= read -r v; do unset "$v"; done < <(compgen -e | grep -i '^npm_config_' || true)
 MODE=publish
 [ "${CHECK_ONLY:-}" = 1 ] && MODE=check
 [ "${PACK_ONLY:-}" = 1 ] && MODE=pack
@@ -60,7 +71,7 @@ MODE=publish
 if [ "$MODE" = publish ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
   die "publishing needs a real terminal (npm asks for the 2FA code only on a TTY); CHECK_ONLY=1 runs without one"
 fi
-for c in git curl tar sha1sum sha256sum node npm; do command -v "$c" >/dev/null || die "$c is not on PATH"; done
+for c in git grep curl tar sha1sum sha256sum node npm; do command -v "$c" >/dev/null || die "$c is not on PATH"; done
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 echo "$NAME $VERSION ($MODE); node $(node -v), npm $(npm -v)"
 
@@ -102,7 +113,12 @@ check_manifest() {
 # Pack tag v$VERSION from a clean export into $WORK/local.tgz.
 pack_tag() {
   git -C "$REPO" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null || die "tag $TAG is not in $REPO (git fetch --tags?)"
-  echo "tag $TAG = $(git -C "$REPO" rev-parse "$TAG^{commit}")"
+  local here there
+  here=$(git -C "$REPO" rev-parse "$TAG^{commit}")
+  echo "tag $TAG = $here"
+  there=$(git ls-remote --tags "https://github.com/$SLUG.git" "refs/tags/$TAG" | sort -k2 | tail -n1 | cut -f1) \
+    || die "could not read tag $TAG from github.com/$SLUG"
+  [ "$here" = "$there" ] || die "tag $TAG on github.com/$SLUG is ${there:-missing}, not $here"
   mkdir "$WORK/src"
   git -C "$REPO" archive --format=tar --prefix=package/ "$TAG" | tar -x -C "$WORK/src"
   no_git_above "$WORK/src/package"
@@ -175,9 +191,9 @@ PKG=$WORK/pub/package
 no_git_above "$PKG"
 check_manifest "$PKG"
 cd "$PKG"   # npm's project prefix is then this folder, so no outside .npmrc is read as project config
-npm publish "$PKG" --ignore-scripts --dry-run --registry="$REG" >"$WORK/dry-run.log" 2>&1 || { cat "$WORK/dry-run.log"; die "dry run failed"; }
-/bin/grep -E "name:|version:|shasum:|total files:" "$WORK/dry-run.log" | sed 's/^npm notice /  /'
-/bin/grep -q "shasum: *$SHA1\$" "$WORK/dry-run.log" || die "the repacked folder differs from the tarball (expected shasum $SHA1)"
+npm publish "$PKG" --ignore-scripts --dry-run --tag="$DIST" --registry="$REG" >"$WORK/dry-run.log" 2>&1 || { cat "$WORK/dry-run.log"; die "dry run failed"; }
+grep -E "name:|version:|shasum:|total files:|Publishing to" "$WORK/dry-run.log" | sed 's/^npm notice /  /' || true
+grep -q "shasum: *$SHA1\$" "$WORK/dry-run.log" || die "the repacked folder differs from the tarball (expected shasum $SHA1)"
 echo "dry run shasum = sha1 of the tarball ($SHA1)"
 
 # 3. Not on npm yet
@@ -200,9 +216,9 @@ if ! npm whoami --registry="$REG" >/dev/null 2>&1; then
 fi
 user=$(npm whoami --registry="$REG")
 echo "npm user: $user (its email becomes public in the package's maintainers)"
-read -r -p "type $VERSION to publish $NAME@$VERSION as $user: " a
+read -r -p "type $VERSION to publish $NAME@$VERSION with tag $DIST as $user: " a
 [ "$a" = "$VERSION" ] || die "not confirmed; nothing sent"
-npm publish "$PKG" --ignore-scripts --browser=false --registry="$REG"
+npm publish "$PKG" --ignore-scripts --browser=false --dry-run=false --tag="$DIST" --registry="$REG"
 echo "published $NAME@$VERSION $(date -u +%FT%TZ); sha256 $SHA256, shasum $SHA1"
 
 # 5. Wait for it on the registry
@@ -212,8 +228,9 @@ while :; do
   case "$state" in
     present*)
       read -r _ npmsha extra <<<"$state"
-      echo "on npm: shasum $npmsha$( [ "$npmsha" = "$SHA1" ] && echo ' (= the tarball)' || echo " (DIFFERS from $SHA1)")"
-      [ "$extra" = - ] && echo "manifest has no gitHead, _resolved, _from" || echo "WARNING: the public manifest has $extra"
+      [ "$npmsha" = "$SHA1" ] || die "on npm, but its shasum is $npmsha, not $SHA1"
+      [ "$extra" = - ] || die "on npm, but the public manifest has $extra"
+      echo "on npm: shasum $npmsha (= the tarball); the manifest has no gitHead, _resolved, _from"
       echo "next: node scripts/check-npm-mirrors.mjs $VERSION $SHA256"
       exit 0 ;;
   esac
