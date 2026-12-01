@@ -142,9 +142,28 @@ DeepSeek-Ducktor 并不替换你现有的模型，而是作为一套规则、技
 
 **环境要求**：DeepSeek Harness 0.2.1-rc.2 及以上、0.3 以下（`package.json` 的 `engines.dsh`，dsh 安装时会检查）。
 
-三种方式任选一种。方式二、方式三都是让 dsh 直接用你放仓库的那个文件夹，不复制（方式一走的是和方式二同一套安装，没单独核对过）：装好以后，这个文件夹别删、别挪，要挪就先卸载，挪完重装。项目里的 `.duck/` 是学生自己的记录，装、卸插件都不会动它。
+四种方式任选一种。方式一最省事：按包名从 npm 装，不用下载仓库。方式二到方式四用本机的仓库文件夹。方式三、方式四让 dsh 直接用这个文件夹，不复制（方式二走的是和方式三同一套安装，没单独核对过）：装好以后，这个文件夹别删、别挪，要挪就先卸载，挪完重装。项目里的 `.duck/` 是学生自己的记录，装、卸插件都不会动它。
 
-### 方式一：插件页（Web、Desktop）
+### 方式一：按包名装（npm）
+
+插件在 npm 上的包名是 `deepseek-ducktor`。下面三种做法任选一种，装的都是 npm 上的这个包。
+
+- **插件市场**：装了社区插件市场 [dsh-market](https://github.com/dsh-market/dsh-market) 的，打开「插件」页的「插件市场」页签，找到 DeepSeek-Ducktor 安装（[条目页面](https://awesome-dsh-plugin.com/p/HKUSTDial/DeepSeek-Ducktor/)）。市场的下载区域选「中国」时，从腾讯的 npm 镜像下载。市场本身怎么装，见它的 README。
+- **插件页**：打开侧边栏的「插件」，选「安装第三方插件」，在「包名或地址」里填 `deepseek-ducktor`。npm 装的 dsh 要求 PATH 上有 `pnpm`；Desktop 自带 pnpm。
+- **命令行**：
+
+  ```sh
+  dsh plugin --profile web add deepseek-ducktor
+  dsh plugin --profile headless add deepseek-ducktor
+  ```
+
+  第一行装给浏览器里的 `dsh web`，第二行装给终端里直接敲的 `dsh`（headless）。只用其中一种，就只跑那一行。每个 profile 单独装，需要 PATH 上有 `pnpm`。Desktop 的 profile 名是 `desktop`，做法见方式三最后一段，把路径换成 `deepseek-ducktor`。
+
+用命令行装的时候，pnpm 会打一段 `peerDependencies` 的 WARN（原文是「Issues with peer dependencies found」或「This might cause issues in your project」）。缺的是插件声明的几个 dsh 包：插件运行时用的就是 dsh 自带的那几个包，这段警告可以不管；它提示升级 pnpm 的那几行也不用管。
+
+卸载：在插件页点「卸载」，或运行 `dsh plugin --profile <名字> remove deepseek-ducktor`。出了新版：用插件市场装的，在市场里更新；插件页显示「可更新」时，点「更新」；用命令行装的，先卸载，再按包名装一次，装上的是 npm 上的最新版。
+
+### 方式二：插件页填本机路径（Web、Desktop）
 
 1. 把这个仓库放到本机任意位置（`git clone` 或下载解压）。
 2. 在 DeepSeek Harness 里打开侧边栏的「插件」，选「安装第三方插件」，在「包名或地址」里填仓库的绝对路径，例如 `/Users/you/DeepSeek-Ducktor`。
@@ -152,18 +171,18 @@ DeepSeek-Ducktor 并不替换你现有的模型，而是作为一套规则、技
 
 卸载在同一页面里点「卸载」。npm 装的 dsh 用 PATH 上的 `pnpm` 装插件；Desktop 自带 pnpm。
 
-### 方式二：命令行
+### 方式三：命令行填本机路径
 
 ```sh
 dsh plugin --profile web add /绝对路径/DeepSeek-Ducktor
 dsh plugin --profile headless add /绝对路径/DeepSeek-Ducktor
 ```
 
-第一行装给浏览器里的 `dsh web`，第二行装给终端里直接敲的 `dsh`（headless）。只用其中一种，就只跑那一行。每个 profile 单独装，需要 PATH 上有 `pnpm`。装的时候 pnpm 会打一段 `peerDependencies` 的 WARN（「This might cause issues in your project」），说这些包要从 dsh 那边找：插件运行时用的就是 dsh 自带的那几个包，这段警告可以不管；它提示升级 pnpm 的那几行也不用管。卸载把 `add /绝对路径/DeepSeek-Ducktor` 换成 `remove deepseek-ducktor`。
+第一行装给浏览器里的 `dsh web`，第二行装给终端里直接敲的 `dsh`（headless）。只用其中一种，就只跑那一行。每个 profile 单独装，需要 PATH 上有 `pnpm`。pnpm 打的 `peerDependencies` WARN 和方式一相同，可以不管。卸载把 `add /绝对路径/DeepSeek-Ducktor` 换成 `remove deepseek-ducktor`。
 
 Desktop 的 profile 名是 `desktop`：先打开一次 Desktop，完全退出，再用 Desktop 自带的 `dsh` 命令（Desktop 菜单「管理 dsh 命令…」可以把它注册到终端）运行 `dsh plugin --profile desktop add /绝对路径/DeepSeek-Ducktor`，然后重新打开 Desktop。
 
-### 方式三：不装 pnpm（命令行）
+### 方式四：不装 pnpm（命令行）
 
 在 `~/.dsh/cordis.patch.yml`（设了 `DSH_HOME` 就是 `$DSH_HOME/cordis.patch.yml`）里加一行：
 
@@ -175,13 +194,13 @@ Desktop 的 profile 名是 `desktop`：先打开一次 Desktop，完全退出，
 
 这一行对所有 profile 生效，下次启动 dsh 时加载。卸载就删掉这一行。
 
-Desktop 用户不要用这种方式：这一行对 Desktop 也生效，会盖过插件页装的那一份，而它在 Desktop 里能不能找到 dsh 自带的包没测过。Desktop 请用方式一。
+Desktop 用户不要用这种方式：这一行对 Desktop 也生效，会盖过插件页装的那一份，而它在 Desktop 里能不能找到 dsh 自带的包没测过。Desktop 请用插件页（方式一或方式二）。
 
-这一行和方式一、二装上的那一行 id 相同，会盖过它们，不会注册两遍。所以要改设置，也写在这一行里（见「设置」）。
+这一行和方式一到方式三装上的那一行 id 相同，会盖过它们，不会注册两遍。所以要改设置，也写在这一行里（见「设置」）。
 
 ### 启动验证
 
-1. 开一个新会话，在输入框里敲 `/`，能看到全部 14 条命令。方式一装好就生效；方式二、方式三装好以后，先重启一次 dsh（Desktop 要重新打开）。
+1. 开一个新会话，在输入框里敲 `/`，能看到全部 14 条命令。在插件页或插件市场装的，照页面的提示操作（点「立即启用」，或页面提示时重启 dsh）；用命令行装的（包括方式四），先重启一次 dsh（Desktop 要重新打开）。
 2. 从 `/duck` 开始，它会列出菜单。命令行的 headless 没有输入框，也不用重启：`dsh plugin --profile headless list` 里有 `deepseek-ducktor` 就是装上了，再到项目文件夹里跑 `dsh --profile headless "/duck"`。
 3. 希望在日常对话中开启伴随指导，在项目里敲一次 `/duck on`。开关存在当前项目的 `.duck/config.md` 里，不影响其他项目。
 
@@ -189,9 +208,9 @@ Desktop 用户不要用这种方式：这一行对 Desktop 也生效，会盖过
 <summary><b>以前装过旧版本（deepseek-doctor、deepseek-supervisor）</b></summary>
 <br>
 
-以前用方式一、二装过这个插件的，先卸载旧的，再更新文件夹（`git pull`，或重新下载解压），最后照上面装。旧 id 是 deepseek-doctor 或 deepseek-supervisor，最早的版本是 deepseek-ducktor。插件页里，旧插件卡片的标题是「DeepSeek-Doctor」，或以「Doctor Duck」开头，点这张卡片上的「卸载」。用命令行卸载时，在每个装过的 profile 里运行 `dsh plugin --profile <名字> remove <旧 id>`。已经更新过文件夹的，也用这条命令按旧 id 卸载。旧 id 是 deepseek-doctor 或 deepseek-supervisor 的，不卸载的话，dsh 会同时加载新旧两个插件。
+以前用插件页或命令行装过这个插件的，先卸载旧的，再更新文件夹（`git pull`，或重新下载解压），最后照上面装。旧 id 是 deepseek-doctor 或 deepseek-supervisor，最早的版本是 deepseek-ducktor。插件页里，旧插件卡片的标题是「DeepSeek-Doctor」，或以「Doctor Duck」开头，点这张卡片上的「卸载」。用命令行卸载时，在每个装过的 profile 里运行 `dsh plugin --profile <名字> remove <旧 id>`。已经更新过文件夹的，也用这条命令按旧 id 卸载。旧 id 是 deepseek-doctor 或 deepseek-supervisor 的，不卸载的话，dsh 会同时加载新旧两个插件。
 
-以前用方式三装过的，不用卸载。更新文件夹以后，把那一行的 id 改成 deepseek-ducktor，文件夹换了位置或名字的话路径也改，`config:` 留着，不用再加一行。
+以前在 `cordis.patch.yml` 里加了一行（方式四）的，不用卸载。更新文件夹以后，把那一行的 id 改成 deepseek-ducktor，文件夹换了位置或名字的话路径也改，`config:` 留着，不用再加一行。
 
 id 从 deepseek-doctor 或 deepseek-supervisor 换过来以后，插件页「配置」里改过的设置不会转到新 id 下。改过设置的，装好以后在「配置」里再改一次。
 
@@ -199,7 +218,7 @@ id 从 deepseek-doctor 或 deepseek-supervisor 换过来以后，插件页「配
 
 ### 设置
 
-三项都可以不填。用方式一、二装的，在插件页插件的「配置」里改。用了方式三那一行的，改那一行的 `config:`；它优先级更高，插件页里改的会被它盖过（插件页会提示「被更高优先级的配置覆盖」）：
+三项都可以不填。用方式一到方式三装的，在插件页插件的「配置」里改。用了方式四那一行的，改那一行的 `config:`；它优先级更高，插件页里改的会被它盖过（插件页会提示「被更高优先级的配置覆盖」）：
 
 ```yaml
 - insert:

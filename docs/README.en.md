@@ -143,9 +143,28 @@ You can also install it yourself with the steps below.
 
 **Requirement**: DeepSeek Harness 0.2.1-rc.2 or later, below 0.3 (`engines.dsh` in `package.json`; dsh checks it at install).
 
-Choose one of the three ways. Ways 2 and 3 make dsh use the folder where you put the repository, with no copy (way 1 uses the same install as way 2; we did not check it separately): after the install, do not delete or move this folder; to move it, uninstall first, move it, and install again. The `.duck/` folder in a project is the student's own record; installing and removing the plugin does not touch it.
+Choose one of the four ways. Way 1 is the shortest: it installs by package name from npm, with no download of the repository. Ways 2 to 4 use a local folder of the repository. Ways 3 and 4 make dsh use this folder, with no copy (way 2 uses the same install as way 3; we did not check it separately): after the install, do not delete or move this folder; to move it, uninstall first, move it, and install again. The `.duck/` folder in a project is the student's own record; installing and removing the plugin does not touch it.
 
-### Way 1: the plugin page (Web, Desktop)
+### Way 1: by package name (npm)
+
+The package name on npm is `deepseek-ducktor`. Choose one of the three methods below. Each of them installs this package from npm.
+
+- **Plugin market**: if you installed the community plugin market [dsh-market](https://github.com/dsh-market/dsh-market), open the "插件市场" (Plugin Market) tab of the "插件" (Plugins) page, find DeepSeek-Ducktor, and install it ([listing page](https://awesome-dsh-plugin.com/p/HKUSTDial/DeepSeek-Ducktor/)). When the download region of the market is China, it downloads from the Tencent npm mirror. To install the market itself, see its README.
+- **Plugin page**: open "插件" (Plugins) in the sidebar, choose "安装第三方插件" (install a third-party plugin), and enter `deepseek-ducktor` in "包名或地址" (package name or address). A dsh installed with npm needs `pnpm` on PATH; Desktop comes with pnpm.
+- **Command line**:
+
+  ```sh
+  dsh plugin --profile web add deepseek-ducktor
+  dsh plugin --profile headless add deepseek-ducktor
+  ```
+
+  The first line installs for `dsh web` in the browser, the second for `dsh` typed in a terminal (headless). If you use only one of them, run only that line. Install for each profile separately; `pnpm` must be on PATH. The Desktop profile is named `desktop`; follow the last paragraph of way 3 and replace the path with `deepseek-ducktor`.
+
+When you install from the command line, pnpm prints a `peerDependencies` WARN ("Issues with peer dependencies found" or "This might cause issues in your project"). The missing packages are the dsh packages that the plugin declares: at run time the plugin uses exactly the packages that come with dsh, so you can ignore this warning, and the lines suggesting a pnpm upgrade as well.
+
+To uninstall, click "卸载" (Uninstall) on the plugin page, or run `dsh plugin --profile <name> remove deepseek-ducktor`. For a new version: if you installed from the plugin market, update it in the market; if the plugin page shows "可更新" (update available), click "更新" (Update); if you installed from the command line, uninstall, then install by package name again. This installs the latest version on npm.
+
+### Way 2: the plugin page with a local path (Web, Desktop)
 
 1. Put this repository anywhere on your computer (`git clone`, or download and unzip).
 2. In DeepSeek Harness, open "插件" (Plugins) in the sidebar, choose "安装第三方插件" (install a third-party plugin), and enter the absolute path of the repository in "包名或地址" (package name or address), for example `/Users/you/DeepSeek-Ducktor`.
@@ -153,18 +172,18 @@ Choose one of the three ways. Ways 2 and 3 make dsh use the folder where you put
 
 To uninstall, click "卸载" (Uninstall) on the same page. A dsh installed with npm uses the `pnpm` on PATH to install plugins; Desktop comes with pnpm.
 
-### Way 2: command line
+### Way 3: the command line with a local path
 
 ```sh
 dsh plugin --profile web add /absolute/path/DeepSeek-Ducktor
 dsh plugin --profile headless add /absolute/path/DeepSeek-Ducktor
 ```
 
-The first line installs for `dsh web` in the browser, the second for `dsh` typed in a terminal (headless). If you use only one of them, run only that line. Install for each profile separately; `pnpm` must be on PATH. During the install, pnpm prints a `peerDependencies` WARN ("This might cause issues in your project") saying that these packages must come from dsh: at run time the plugin uses exactly the packages that come with dsh, so you can ignore this warning, and the lines suggesting a pnpm upgrade as well. To uninstall, replace `add /absolute/path/DeepSeek-Ducktor` with `remove deepseek-ducktor`.
+The first line installs for `dsh web` in the browser, the second for `dsh` typed in a terminal (headless). If you use only one of them, run only that line. Install for each profile separately; `pnpm` must be on PATH. pnpm prints the same `peerDependencies` WARN as in way 1; you can ignore it. To uninstall, replace `add /absolute/path/DeepSeek-Ducktor` with `remove deepseek-ducktor`.
 
 The Desktop profile is named `desktop`: open Desktop once, quit it completely, then use the `dsh` command that comes with Desktop (the Desktop menu "管理 dsh 命令…" (manage the dsh command) can register it in your terminal) to run `dsh plugin --profile desktop add /absolute/path/DeepSeek-Ducktor`, and open Desktop again.
 
-### Way 3: without pnpm (command line)
+### Way 4: without pnpm (command line)
 
 Add one entry to `~/.dsh/cordis.patch.yml` (or `$DSH_HOME/cordis.patch.yml` if you set `DSH_HOME`):
 
@@ -176,13 +195,13 @@ Add one entry to `~/.dsh/cordis.patch.yml` (or `$DSH_HOME/cordis.patch.yml` if y
 
 This entry works for all profiles and loads the next time dsh starts. To uninstall, delete it.
 
-Desktop users should not use this way: the entry also applies to Desktop and overrides the copy installed from the plugin page, and we did not test whether it can find the packages that come with dsh inside Desktop. On Desktop, use way 1.
+Desktop users should not use this way: the entry also applies to Desktop and overrides the copy installed from the plugin page, and we did not test whether it can find the packages that come with dsh inside Desktop. On Desktop, use the plugin page (way 1 or way 2).
 
-This entry has the same id as the one that ways 1 and 2 install, so it overrides them and is not registered twice. So if you change settings, write them in this entry too (see "Settings").
+This entry has the same id as the one that ways 1 to 3 install, so it overrides them and is not registered twice. So if you change settings, write them in this entry too (see "Settings").
 
 ### Check that it works
 
-1. Open a new session and type `/` in the input box; you see all 14 commands. Way 1 works right after the install; after way 2 or 3, restart dsh once (open Desktop again).
+1. Open a new session and type `/` in the input box; you see all 14 commands. After an install from the plugin page or the plugin market, follow the prompt on the page (click "立即启用" (Enable now), or restart dsh when the page asks); after an install from the command line (way 4 included), restart dsh once (open Desktop again).
 2. Start with `/duck`; it lists the menu. The headless command line has no input box and needs no restart: if `dsh plugin --profile headless list` shows `deepseek-ducktor`, it is installed; then run `dsh --profile headless "/duck"` in the project folder.
 3. To get mentor guidance in everyday conversation, type `/duck on` once in the project. The mode is saved in `.duck/config.md` of the current project, and other projects do not change.
 
@@ -190,9 +209,9 @@ This entry has the same id as the one that ways 1 and 2 install, so it overrides
 <summary><b>If you installed an older version (deepseek-doctor, deepseek-supervisor)</b></summary>
 <br>
 
-If you installed this plugin before with way 1 or 2, uninstall the old one first, then update the folder (`git pull`, or download and unzip again), and then install as above. The old id is deepseek-doctor or deepseek-supervisor; the earliest version is deepseek-ducktor. On the plugin page, the old plugin card has the title "DeepSeek-Doctor" or starts with "Doctor Duck"; click "卸载" (Uninstall) on that card. To uninstall from the command line, run `dsh plugin --profile <name> remove <old id>` in each profile where you installed it. If you already updated the folder, also use this command with the old id. If the old id is deepseek-doctor or deepseek-supervisor and you do not uninstall it, dsh loads both the old and the new plugin.
+If you installed this plugin before from the plugin page or the command line, uninstall the old one first, then update the folder (`git pull`, or download and unzip again), and then install as above. The old id is deepseek-doctor or deepseek-supervisor; the earliest version is deepseek-ducktor. On the plugin page, the old plugin card has the title "DeepSeek-Doctor" or starts with "Doctor Duck"; click "卸载" (Uninstall) on that card. To uninstall from the command line, run `dsh plugin --profile <name> remove <old id>` in each profile where you installed it. If you already updated the folder, also use this command with the old id. If the old id is deepseek-doctor or deepseek-supervisor and you do not uninstall it, dsh loads both the old and the new plugin.
 
-If you installed it before with way 3, you do not need to uninstall. After you update the folder, change the id in that entry to deepseek-ducktor, change the path too if the folder moved or was renamed, keep `config:`, and do not add another entry.
+If you added an entry to `cordis.patch.yml` before (way 4), you do not need to uninstall. After you update the folder, change the id in that entry to deepseek-ducktor, change the path too if the folder moved or was renamed, keep `config:`, and do not add another entry.
 
 After the id changes from deepseek-doctor or deepseek-supervisor, settings that you changed in "配置" (Configure) on the plugin page do not move to the new id. If you changed settings, change them again in "配置" after the install.
 
@@ -200,7 +219,7 @@ After the id changes from deepseek-doctor or deepseek-supervisor, settings that 
 
 ### Settings
 
-All three are optional. If you installed with way 1 or 2, change them in "配置" (Configure) of the plugin on the plugin page. If you use the entry of way 3, change `config:` in that entry; it has a higher priority, and it overrides what you change on the plugin page (the plugin page shows "被更高优先级的配置覆盖", overridden by a higher-priority configuration):
+All three are optional. If you installed with ways 1 to 3, change them in "配置" (Configure) of the plugin on the plugin page. If you use the entry of way 4, change `config:` in that entry; it has a higher priority, and it overrides what you change on the plugin page (the plugin page shows "被更高优先级的配置覆盖", overridden by a higher-priority configuration):
 
 ```yaml
 - insert:
