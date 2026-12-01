@@ -63,7 +63,7 @@ else
   DIST=latest
   [ -z "${DIST_TAG:-}" ] || [ "$DIST_TAG" = latest ] || die "$VERSION is a release; it goes to latest, DIST_TAG must not be set"
 fi
-while IFS= read -r v; do unset "$v"; done < <(compgen -e | grep -i '^npm_config_' || true)
+for v in $(compgen -e); do [[ ${v,,} == npm_config_* ]] && unset "$v"; done
 MODE=publish
 [ "${CHECK_ONLY:-}" = 1 ] && MODE=check
 [ "${PACK_ONLY:-}" = 1 ] && MODE=pack
@@ -116,7 +116,7 @@ pack_tag() {
   local here there
   here=$(git -C "$REPO" rev-parse "$TAG^{commit}")
   echo "tag $TAG = $here"
-  there=$(git ls-remote --tags "https://github.com/$SLUG.git" "refs/tags/$TAG" | sort -k2 | tail -n1 | cut -f1) \
+  there=$(git ls-remote "https://github.com/$SLUG.git" "refs/tags/$TAG" "refs/tags/$TAG^{}" | sort -k2 | tail -n1 | cut -f1) \
     || die "could not read tag $TAG from github.com/$SLUG"
   [ "$here" = "$there" ] || die "tag $TAG on github.com/$SLUG is ${there:-missing}, not $here"
   mkdir "$WORK/src"
