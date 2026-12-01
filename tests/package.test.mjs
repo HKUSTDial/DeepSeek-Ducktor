@@ -20,6 +20,10 @@ test('bundle manifest: patch, engine range, ESM, peers dsh provides', () => {
   for (const peer of ['@deepseek-ai/dsh-skill', '@deepseek-ai/dsh-llm', '@deepseek-ai/schemastery']) {
     assert.ok(pkg.peerDependencies[peer], peer)
   }
+  // dsh supplies every peer at run time; optional keeps pnpm from warning that they are missing.
+  for (const peer of Object.keys(pkg.peerDependencies)) {
+    assert.equal(pkg.peerDependenciesMeta?.[peer]?.optional, true, `${peer} is an optional peer`)
+  }
   assert.equal(pkg.dependencies, undefined, 'no dependencies: pnpm links the checkout without installing anything')
 })
 

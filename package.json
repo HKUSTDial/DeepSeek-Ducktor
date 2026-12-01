@@ -53,6 +53,20 @@
     "@deepseek-ai/dsh-skill": ">=0.2.1-rc.2 <0.4.0-0",
     "@deepseek-ai/schemastery": "^3.18.5"
   },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-skill": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "check": "node scripts/sync-duck.mjs --check",
