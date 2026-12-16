@@ -1,0 +1,103 @@
+# Publish deepseek-ducktor to npm with npm trusted publishing (OIDC): no npm token, no login.
+# npm accepts the publish only from the workflow file named on npmjs.com: keep the name publish.yml.
+# Steps and the one-time setup on npmjs.com: scripts/发布流程.md.
+#
+# release (published, not a prerelease): checks and publishes the version of the Release tag.
+# workflow_dispatch: mode check runs every check and sends nothing; publish runs `npm publish`;
+# stage runs `npm stage publish` (a maintainer then approves the version on npmjs.com).
+# The script comes from the tag that is published, so a tag without OIDC mode can only be checked.
+name: publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without the leading v, e.g. 0.2.6. The tag v<version> and its Release must exist.'
+        required: true
+        type: string
+      mode:
+        description: 'check: every check, nothing sent. publish: npm publish. stage: npm stage publish.'
+        required: true
+        type: choice
+        options: [check, publish, stage]
+        default: check
+
+permissions: {}
+
+concurrency:
+  group: publish-npm-${{ github.event_name == 'release' && github.event.release.tag_name || format('v{0}', inputs.version) }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write   # npm exchanges the job's OIDC token for a short-lived publish token
+      contents: read
+    steps:
+      - name: Read the version and the mode
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = release ]; then
+            tag=$RELEASE_TAG; version=${tag#v}; mode=publish
+          else
+            version=$INPUT_VERSION; tag=v$version; mode=$INPUT_MODE
+          fi
+          re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if [[ $tag != v* || ! $version =~ $re ]]; then
+            echo "::error::not a version tag of the form vX.Y.Z"; exit 1
+          fi
+          case $mode in check|publish|stage) ;; *) echo "::error::mode must be check, publish or stage"; exit 1 ;; esac
+          { echo "version=$version"; echo "tag=$tag"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
+
+      # The script needs the tag itself (it packs `git archive` of it and compares it with GitHub).
+      # A ref under refs/tags/ makes checkout fetch that tag into refs/tags/.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.v.outputs.tag }}
+          persist-credentials: false
+
+      # As in the npm docs example (which uses v6). registry-url writes an .npmrc whose token line reads
+      # NODE_AUTH_TOKEN, which is not set here; setup-node v7 no longer exports a placeholder for it.
+      # The script removes npm_config_* variables (also NPM_CONFIG_USERCONFIG), so npm does not read that
+      # file; every npm call in the script passes --registry.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Show the node and npm versions
+        run: |
+          node -v
+          npm -v
+
+      - name: Run scripts/publish-npm.sh
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          MODE: ${{ steps.v.outputs.mode }}
+        run: |
+          set -euo pipefail
+          vars=()
+          # a prerelease goes to the dist-tag next, as in the manual steps
+          if [[ $VERSION == *-* ]]; then vars+=(DIST_TAG=next); fi
+          if [ "$MODE" = check ]; then
+            env "${vars[@]}" CHECK_ONLY=1 bash scripts/publish-npm.sh "$VERSION"
+            exit 0
+          fi
+          if ! grep -q '^#   OIDC=1' scripts/publish-npm.sh; then
+            echo "::error::scripts/publish-npm.sh in this tag has no OIDC mode; publish this version by hand (scripts/发布流程.md)"
+            exit 1
+          fi
+          if [ "$MODE" = stage ]; then vars+=(STAGE=1); fi
+          env "${vars[@]}" OIDC=1 bash scripts/publish-npm.sh "$VERSION"
