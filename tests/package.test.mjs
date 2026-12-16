@@ -24,6 +24,10 @@ test('bundle manifest: patch, engine range, ESM, peers dsh provides', () => {
   for (const peer of Object.keys(pkg.peerDependencies)) {
     assert.equal(pkg.peerDependenciesMeta?.[peer]?.optional, true, `${peer} is an optional peer`)
   }
+  // The two dsh packages move with dsh itself: their range is the engine range.
+  for (const peer of ['@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-skill']) {
+    assert.equal(pkg.peerDependencies[peer], pkg.engines.dsh, `${peer} has the engines.dsh range`)
+  }
   assert.equal(pkg.dependencies, undefined, 'no dependencies: pnpm links the checkout without installing anything')
 })
 
