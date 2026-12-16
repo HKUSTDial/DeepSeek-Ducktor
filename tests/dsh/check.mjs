@@ -16,7 +16,7 @@
 // Environment: DSH, the dsh command (default: dsh on PATH). Run it without network, e.g. under
 // `unshare -rn` with loopback up, to be sure nothing leaves the machine.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -165,6 +165,58 @@ const offContext = off.users.find(m => m.source?.kind === SOURCE_KIND)
 // off is the fresh-install state: the same note as a project that never turned Ducktor on.
 check('a new session with the switch off gets the not-turned-on note', offContext && /Ducktor 没在这个项目开启：/u.test(textOf(offContext))
   && /开关：off，和没开启一样/u.test(textOf(offContext)) && !/# Ducktor 常驻规则/u.test(textOf(offContext)))
+
+checkpointChecks()
+}
+
+// ---------- the edit checkpoint on the host's own tool path ----------
+
+// tests/dsh/checkpoint-probe.mjs, loaded next to the plugin by a home-level row, sends one tool
+// call through ctx.tools.execute at the first step of a headless run, so the host's real
+// tools/pre-execute chain runs. Each call gets its own session: it is the first edit of its turn.
+function checkpointChecks() {
+  const duck = require(join(ROOT, 'bin', 'duck.js'))
+  const rowFile = join(DSH_HOME, 'cordis.patch.yml')
+  const before = existsSync(rowFile) ? readFileSync(rowFile, 'utf8') : undefined
+  const row = `    - id: ducktor-checkpoint-probe\n      name: ${join(REPO, 'tests', 'dsh', 'checkpoint-probe.mjs')}\n`
+  mkdirSync(DSH_HOME, { recursive: true })
+  writeFileSync(rowFile, before === undefined ? `- insert:\n${row}` : `${before}${row}`)
+  setSwitch('on')
+  const reminder = duck.checkpointReminder(readFileSync(join(PROJECT, '.duck', 'config.md'), 'utf8'), ROOT)
+  const draft = join(PROJECT, 'draft.md')
+  const original = '# Draft\n\nfirst line\n'
+  const calls = [
+    ['write', { file_path: draft, content: 'changed\n' }],
+    ['apply_patch', { input: '*** Begin Patch\n*** Update File: draft.md\n@@\n-first line\n+changed line\n*** End Patch' }],
+  ]
+  try {
+    for (const [tool, args] of calls) {
+      writeFileSync(draft, original)
+      const out = join(scratch, `probe-${tool}.json`)
+      rmSync(out, { force: true })
+      env.DUCK_PROBE_CALL = JSON.stringify({ name: tool, arguments: args })
+      env.DUCK_PROBE_OUT = out
+      const run = headless('帮我改一下 draft.md')
+      delete env.DUCK_PROBE_CALL
+      delete env.DUCK_PROBE_OUT
+      let report
+      try { report = JSON.parse(readFileSync(out, 'utf8')) } catch { report = { error: `no probe output; dsh: ${run.run.stderr.slice(-300)}` } }
+      if (!report.error && Array.isArray(report.tools) && !report.tools.includes(tool)) {
+        // dsh 0.2.2 and older turn apply_patch off by default: the model is never given it.
+        console.log(`skip checkpoint: ${tool} on a .md file (this dsh does not give the agent ${tool}; its tools: ${report.tools.join(',')})`)
+        continue
+      }
+      const result = report.result?.results?.[0]?.result
+      const message = result?.error?.message ?? ''
+      check(`checkpoint: ${tool} on a .md file through the host's tool path is refused with the reminder, the file is unchanged`,
+        !report.error && result?.isError === true && message.includes(reminder) && readFileSync(draft, 'utf8') === original,
+        report.error ?? JSON.stringify(report.result ?? report).slice(0, 400))
+    }
+  } finally {
+    rmSync(draft, { force: true })
+    if (before === undefined) rmSync(rowFile, { force: true })
+    else writeFileSync(rowFile, before)
+  }
 }
 
 // ---------- web: the surface Desktop also runs ----------
