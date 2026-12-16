@@ -64,6 +64,10 @@ test('editedFiles reads the files of an apply_patch call with duck.js patchPaths
   assert.deepEqual(editedFiles('apply_patch', {}, patchPaths), [])
   // A Ducktor without patchPaths: apply_patch is not checked.
   assert.deepEqual(editedFiles('apply_patch', patch('*** Add File: c.md', '+z')), [])
+  // A changed Ducktor whose patchPaths throws or returns no list: apply_patch is not checked.
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Add File: c.md', '+z'), () => { throw new Error('boom') }), [])
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Add File: c.md', '+z'), () => null), [])
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Add File: c.md', '+z'), () => 'c.md'), [])
 })
 
 test('dsh checkpoint refuses an apply_patch call on a text draft, not one on a code file', async () => {
