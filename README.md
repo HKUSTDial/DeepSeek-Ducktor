@@ -142,7 +142,7 @@ DeepSeek-Ducktor 并不替换你现有的模型，而是作为一套规则、技
 
 **环境要求**：DeepSeek Harness 0.2.1-rc.2 及以上、0.4 以下（`package.json` 的 `engines.dsh`。dsh 安装和启动时都会检查，不在范围内的默认不加载）。插件 0.2.5 在 dsh 0.2.2-rc.5 和 0.3.0-rc.2 上测过，见 `docs/验证记录.md`。
 
-插件 0.2.4 只支持 dsh 0.3 以下。dsh 升到 0.3 以后，0.2.4 装不上，已经装的也不加载，要把插件更新到 0.2.5。按包名装的，照方式一最后「出了新版」那段更新；0.2.5 发布不满一天时，按包名装上的可能还是 0.2.4（见那段最后一句），dsh 0.3 会拒绝它，请等一天再装，或从 Release 附件装：`dsh plugin --profile <名字> add https://github.com/HKUSTDial/DeepSeek-Ducktor/releases/download/v0.2.5/deepseek-ducktor.tgz`。用本机文件夹装的（方式二到方式四），更新文件夹（`git pull`，或重新下载，解压到原来的文件夹，覆盖旧文件）。
+插件 0.2.4 只支持 dsh 0.3 以下。dsh 升到 0.3 以后，0.2.4 装不上，已经装的也不加载，要把插件更新到 0.2.5。按包名装的，照方式一最后「出了新版」那段更新；0.2.5 发布不满一天时，按包名装上的是 0.2.4（见那段最后一句；发布当天在 dsh 0.3.0-rc.2 上实测），dsh 0.3 会拒绝它。这时写明版本号装：`dsh plugin --profile <名字> add deepseek-ducktor@0.2.5`（发布当天实测能装上），或从 Release 附件装：`dsh plugin --profile <名字> add https://github.com/HKUSTDial/DeepSeek-Ducktor/releases/download/v0.2.5/deepseek-ducktor.tgz`。用本机文件夹装的（方式二到方式四），更新文件夹（`git pull`，或重新下载，解压到原来的文件夹，覆盖旧文件）。
 
 四种方式任选一种。方式一步骤最少：按包名从 npm 装，不用下载仓库。方式二到方式四用本机的仓库文件夹。方式三、方式四让 dsh 直接用这个文件夹，不复制（方式二走的是和方式三同一套安装，没单独核对过）：装好以后，这个文件夹别删、别挪，要挪就先卸载，挪完重装。项目里的 `.duck/` 是学生自己的记录，装、卸插件都不会动它。
 
