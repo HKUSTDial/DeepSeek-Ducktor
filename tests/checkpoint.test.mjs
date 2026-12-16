@@ -56,6 +56,8 @@ test('editedFiles reads the files of an apply_patch call with duck.js patchPaths
   assert.deepEqual(editedFiles('apply_patch', patch('*** Update File: a.md', '*** Move to: b.md', '@@', '-x', '+y'), patchPaths), ['a.md', 'b.md'])
   // dsh accepts a header with leading blanks; the checkpoint must see it too.
   assert.deepEqual(editedFiles('apply_patch', patch('  *** Add File: notes.md', '+z', '\t*** Delete File: old.md'), patchPaths), ['notes.md', 'old.md'])
+  // Any Unicode white space dsh trims: ideographic and no-break spaces in front, NEL and CRLF behind.
+  assert.deepEqual(editedFiles('apply_patch', patch('\u3000*** Add File: a.md\u0085', '+z', '\u00a0*** Delete File: b.tex\r'), patchPaths), ['a.md', 'b.tex'])
   // Code files are named as well; the extension rule is checkpointDecision's.
   assert.deepEqual(editedFiles('apply_patch', patch('*** Update File: run.py', '@@', '-x', '+y'), patchPaths), ['run.py'])
   assert.deepEqual(editedFiles('apply_patch', { input: 42 }, patchPaths), [])
