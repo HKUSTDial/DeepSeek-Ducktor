@@ -201,7 +201,7 @@ function checkpointChecks() {
       delete env.DUCK_PROBE_OUT
       let report
       try { report = JSON.parse(readFileSync(out, 'utf8')) } catch { report = { error: `no probe output; dsh: ${run.run.stderr.slice(-300)}` } }
-      if (!report.error && Array.isArray(report.tools) && !report.tools.includes(tool)) {
+      if (tool === 'apply_patch' && !report.error && Array.isArray(report.tools) && !report.tools.includes(tool)) {
         // dsh 0.2.2 and older turn apply_patch off by default: the model is never given it.
         console.log(`skip checkpoint: ${tool} on a .md file (this dsh does not give the agent ${tool}; its tools: ${report.tools.join(',')})`)
         continue
