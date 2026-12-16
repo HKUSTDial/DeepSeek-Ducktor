@@ -56,6 +56,7 @@ delete env.DEEPSEEK_API_KEY
 delete env.DSH_PERMISSION_MODE
 
 const results = []
+let skipped = 0
 function check(label, ok, detail = '') {
   results.push({ label, ok: Boolean(ok) })
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok || !detail ? '' : `\n       ${String(detail).slice(0, 400)}`}`)
@@ -171,10 +172,33 @@ checkpointChecks()
 
 // ---------- the edit checkpoint on the host's own tool path ----------
 
+// dsh gives the agent apply_patch wherever it gives edit since 0.2.3-alpha.2; older hosts turn it
+// off by default. compareVersions orders two semver strings, prereleases included.
+const PATCH_SINCE = '0.2.3-alpha.2'
+function compareVersions(a, b) {
+  const parse = v => /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/u.exec(v)
+  const x = parse(a), y = parse(b)
+  if (!x || !y) return NaN
+  for (let i = 1; i <= 3; i++) if (Number(x[i]) !== Number(y[i])) return Number(x[i]) - Number(y[i])
+  if (!x[4] || !y[4]) return (x[4] ? -1 : 0) + (y[4] ? 1 : 0)
+  const p = x[4].split('.'), q = y[4].split('.')
+  for (let i = 0; i < Math.min(p.length, q.length); i++) {
+    if (p[i] === q[i]) continue
+    const m = /^\d+$/u.test(p[i]), n = /^\d+$/u.test(q[i])
+    if (m && n) return Number(p[i]) - Number(q[i])
+    if (m !== n) return m ? -1 : 1
+    return p[i] < q[i] ? -1 : 1
+  }
+  return p.length - q.length
+}
+
 // tests/dsh/checkpoint-probe.mjs, loaded next to the plugin by a home-level row, sends one tool
 // call through ctx.tools.execute at the first step of a headless run, so the host's real
 // tools/pre-execute chain runs. Each call gets its own session: it is the first edit of its turn.
 function checkpointChecks() {
+  const hostVersion = dsh(['--version']).stdout.trim()
+  // An unknown version counts as a new one: apply_patch must be there.
+  const patchExpected = !(compareVersions(hostVersion, PATCH_SINCE) < 0)
   const duck = require(join(ROOT, 'bin', 'duck.js'))
   const rowFile = join(DSH_HOME, 'cordis.patch.yml')
   const before = existsSync(rowFile) ? readFileSync(rowFile, 'utf8') : undefined
@@ -201,9 +225,15 @@ function checkpointChecks() {
       delete env.DUCK_PROBE_OUT
       let report
       try { report = JSON.parse(readFileSync(out, 'utf8')) } catch { report = { error: `no probe output; dsh: ${run.run.stderr.slice(-300)}` } }
-      if (tool === 'apply_patch' && !report.error && Array.isArray(report.tools) && !report.tools.includes(tool)) {
-        // dsh 0.2.2 and older turn apply_patch off by default: the model is never given it.
-        console.log(`skip checkpoint: ${tool} on a .md file (this dsh does not give the agent ${tool}; its tools: ${report.tools.join(',')})`)
+      if (!report.error && Array.isArray(report.tools) && !report.tools.includes(tool)) {
+        if (tool === 'apply_patch' && !patchExpected) {
+          // dsh 0.2.2 and older turn apply_patch off by default: the model is never given it.
+          console.log(`skip checkpoint: ${tool} on a .md file (dsh ${hostVersion} does not give the agent ${tool}; its tools: ${report.tools.join(',')})`)
+          skipped++
+          continue
+        }
+        check(`checkpoint: the host gives the agent ${tool} (dsh ${hostVersion}${tool === 'apply_patch' ? `, needed from ${PATCH_SINCE} on` : ''})`,
+          false, `its tools: ${report.tools.join(',')}`)
         continue
       }
       const result = report.result?.results?.[0]?.result
@@ -338,7 +368,7 @@ check('after removal: no context, no /duck skill', !gone.users.some(m => m.sourc
 }
 
 const failed = results.filter(r => !r.ok).length
-console.log(`\n${results.length - failed}/${results.length} passed (${spawnSync(DSH, ['--version'], { env, encoding: 'utf8' }).stdout.trim()}, route ${ROUTE}${WEB ? ', web' : ''})`)
+console.log(`\n${results.length - failed}/${results.length} passed, ${skipped} skipped (${spawnSync(DSH, ['--version'], { env, encoding: 'utf8' }).stdout.trim()}, route ${ROUTE}${WEB ? ', web' : ''})`)
 if (KEEP) console.log(`kept ${scratch}`)
 else rmSync(scratch, { recursive: true, force: true })
 process.exit(failed ? 1 : 0)
