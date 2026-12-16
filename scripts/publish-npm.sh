@@ -4,6 +4,7 @@
 #   PACK_ONLY=1  scripts/publish-npm.sh <version>   pack tag v<version>; write ./deepseek-ducktor.tgz for the Release
 #   CHECK_ONLY=1 scripts/publish-npm.sh <version>   every check, no login, nothing sent
 #                scripts/publish-npm.sh <version>   the checks, then login if needed, confirm, publish
+#   OIDC=1       scripts/publish-npm.sh <version>   GitHub Actions only: the checks, then publish by trusted publishing
 #
 # Steps for a whole release: scripts/发布流程.md.
 #
@@ -21,13 +22,23 @@
 #   - `npm publish --dry-run` repacks the folder; its shasum must equal the sha1 of the asset.
 #   - npm asks for the 2FA code only on a TTY, so the publish mode refuses to run without one.
 #     Run it yourself in a terminal (e.g. a tmux window).
+#   - OIDC=1 is for .github/workflows/publish.yml. npm exchanges the job's OIDC token for a short-lived
+#     publish token (npm trusted publishing), so there is no login, no TTY, no confirmation and no logout.
+#     It runs only where GITHUB_ACTIONS=true and ACTIONS_ID_TOKEN_REQUEST_URL is set (a job with
+#     permission id-token: write). It needs npm 11.5.1 and node 22.14.0 or later; STAGE=1 needs npm 11.15.0.
+#     The checks before the publish are the same as in the publish mode.
+#   - STAGE=1 (with OIDC=1) runs `npm stage publish` instead of `npm publish`: the version waits in
+#     Staged Packages on npmjs.com until a maintainer approves it with 2FA. Use it when the trusted
+#     publisher on npmjs.com allows only `npm stage publish`.
 #   - npm may hold a first publish in staged publishing (11-30: a 0.0.0-stage placeholder, live about
 #     5 minutes later). The script polls the registry and, if the version does not show up, says where
 #     to approve it.
 #   - It logs out at the end only if it logged in.
 #
 # Environment:
-#   CHECK_ONLY=1, PACK_ONLY=1   see above
+#   CHECK_ONLY=1, PACK_ONLY=1, OIDC=1
+#                               see above; at most one of them
+#   STAGE=1                     with OIDC=1 only: stage the version instead of publishing it
 #   OUT=<dir>                   where PACK_ONLY writes deepseek-ducktor.tgz (default: the current directory)
 #   TGZ=<file> EXPECT_SHA256=<hex>
 #                               use this local tarball instead of the Release asset; its sha256 must be
@@ -36,10 +47,13 @@
 #   DIST_TAG=<tag>              required for a prerelease version (e.g. next); a release always goes to latest
 #   POLL_MINUTES=<n>            how long to wait for the version on the registry after publishing (default 10)
 #   Proxy variables (https_proxy etc.) are used as set. npm_config_* variables are removed, so that
-#   e.g. npm_config_tag or npm_config_dry_run cannot change the publish.
+#   e.g. npm_config_tag or npm_config_dry_run cannot change the publish. This also removes
+#   NPM_CONFIG_USERCONFIG, which actions/setup-node points at its .npmrc (a token line that reads
+#   NODE_AUTH_TOKEN): npm does not read that file here. Every npm call passes --registry, and with OIDC=1
+#   npm keeps the exchanged token in its own config.
 #
-# Needs: bash, git, grep, curl, tar, sha1sum, sha256sum, node 18+ and npm 10 on PATH (tested with node 22.22.1,
-# npm 10.9.4), network access to github.com and registry.npmjs.org.
+# Needs: bash, git, grep, curl, tar, sha1sum, sha256sum, sort, node 18+ and npm 10 on PATH (tested with node
+# 22.22.1, npm 10.9.4; OIDC=1: see above), network access to github.com and registry.npmjs.org.
 set -euo pipefail
 umask 077
 
@@ -49,7 +63,9 @@ SLUG=HKUSTDial/DeepSeek-Ducktor
 REG=https://registry.npmjs.org/
 
 die() { echo "stop: $*" >&2; exit 1; }
-usage() { sed -n '2,6p' "$0" >&2; exit 2; }
+usage() { sed -n '2,7p' "$0" >&2; exit 2; }
+# true if version $1 >= version $2
+version_ge() { [ "$(printf '%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }
 
 VERSION=${1:-}
 [ $# -eq 1 ] || usage
@@ -68,10 +84,30 @@ MODE=publish
 [ "${CHECK_ONLY:-}" = 1 ] && MODE=check
 [ "${PACK_ONLY:-}" = 1 ] && MODE=pack
 [ "${CHECK_ONLY:-}" = 1 ] && [ "${PACK_ONLY:-}" = 1 ] && die "set CHECK_ONLY or PACK_ONLY, not both"
+if [ "${OIDC:-}" = 1 ]; then
+  [ "$MODE" = publish ] || die "set OIDC, CHECK_ONLY or PACK_ONLY, not two of them"
+  { [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; } \
+    || die "OIDC=1 runs only in a GitHub Actions job with permission id-token: write"
+  [ -z "${TGZ:-}" ] || die "OIDC=1 publishes the Release asset; TGZ is for the manual publish"
+  MODE=oidc
+fi
+case ${STAGE:-} in
+  ''|0) ;;
+  1) [ "$MODE" = oidc ] || die "STAGE=1 works only with OIDC=1" ;;
+  *) die "STAGE must be 0 or 1, not $STAGE" ;;
+esac
 if [ "$MODE" = publish ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
   die "publishing needs a real terminal (npm asks for the 2FA code only on a TTY); CHECK_ONLY=1 runs without one"
 fi
-for c in git grep curl tar sha1sum sha256sum node npm; do command -v "$c" >/dev/null || die "$c is not on PATH"; done
+for c in git grep curl tar sha1sum sha256sum sort node npm; do command -v "$c" >/dev/null || die "$c is not on PATH"; done
+if [ "$MODE" = oidc ]; then
+  # minimum versions from the npm docs on trusted publishing and staged publishing
+  if [ "${STAGE:-}" = 1 ]; then need=11.15.0; what="npm stage publish"; else need=11.5.1; what="trusted publishing"; fi
+  have=$(npm -v)
+  version_ge "$have" "$need" || die "npm $have is too old: $what needs npm $need or later"
+  have=$(node -v)
+  version_ge "${have#v}" 22.14.0 || die "node $have is too old: trusted publishing needs node 22.14.0 or later"
+fi
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 echo "$NAME $VERSION ($MODE); node $(node -v), npm $(npm -v)"
 
@@ -210,15 +246,27 @@ esac
 if [ "$MODE" = check ]; then echo "check only: all checks passed, nothing sent"; exit 0; fi
 
 # 4. Publish
-if ! npm whoami --registry="$REG" >/dev/null 2>&1; then
-  npm login --registry="$REG" --browser=false
-  LOGGED_IN_HERE=1
+if [ "$MODE" = oidc ] && [ "${STAGE:-}" = 1 ]; then
+  # `npm stage publish` takes the same flags as `npm publish` (in npm 11.19.1, lib/commands/stage/publish.js
+  # extends lib/commands/publish.js and keeps its params). It runs in $PKG, the form the npm docs show.
+  npm stage publish --ignore-scripts --dry-run=false --tag="$DIST" --registry="$REG"
+  echo "staged $NAME@$VERSION $(date -u +%FT%TZ); sha256 $SHA256, shasum $SHA1"
+  echo "next: a maintainer approves it with 2FA: npmjs.com, Staged Packages, Approve (or npm stage approve <stage-id>)."
+  echo "then: node scripts/check-npm-mirrors.mjs $VERSION $SHA256"
+  exit 0
+elif [ "$MODE" = oidc ]; then
+  npm publish "$PKG" --ignore-scripts --dry-run=false --tag="$DIST" --registry="$REG"
+else
+  if ! npm whoami --registry="$REG" >/dev/null 2>&1; then
+    npm login --registry="$REG" --browser=false
+    LOGGED_IN_HERE=1
+  fi
+  user=$(npm whoami --registry="$REG")
+  echo "npm user: $user (its email becomes public in the package's maintainers)"
+  read -r -p "type $VERSION to publish $NAME@$VERSION with tag $DIST as $user: " a
+  [ "$a" = "$VERSION" ] || die "not confirmed; nothing sent"
+  npm publish "$PKG" --ignore-scripts --browser=false --dry-run=false --tag="$DIST" --registry="$REG"
 fi
-user=$(npm whoami --registry="$REG")
-echo "npm user: $user (its email becomes public in the package's maintainers)"
-read -r -p "type $VERSION to publish $NAME@$VERSION with tag $DIST as $user: " a
-[ "$a" = "$VERSION" ] || die "not confirmed; nothing sent"
-npm publish "$PKG" --ignore-scripts --browser=false --dry-run=false --tag="$DIST" --registry="$REG"
 echo "published $NAME@$VERSION $(date -u +%FT%TZ); sha256 $SHA256, shasum $SHA1"
 
 # 5. Wait for it on the registry
