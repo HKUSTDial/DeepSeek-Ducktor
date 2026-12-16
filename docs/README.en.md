@@ -141,7 +141,9 @@ Follow the steps in the "Install and quick start" section of docs/README.en.md i
 
 You can also install it yourself with the steps below.
 
-**Requirement**: DeepSeek Harness 0.2.1-rc.2 or later, below 0.3 (`engines.dsh` in `package.json`; dsh checks it at install).
+**Requirement**: DeepSeek Harness 0.2.1-rc.2 or later, below 0.4 (`engines.dsh` in `package.json`; dsh checks it at install and at startup and does not load the plugin outside it). We tested plugin 0.2.5 on dsh 0.2.2-rc.5 and 0.3.0-rc.2; see `docs/验证记录.md`.
+
+Plugin 0.2.4 supports only dsh below 0.3. After you upgrade dsh to 0.3, 0.2.4 does not install, and an installed 0.2.4 does not load: update the plugin to 0.2.5. If you installed by package name, follow the "For a new version" part at the end of way 1. If you installed from a local folder (ways 2 to 4), update the folder (`git pull`, or download and unzip again).
 
 Choose one of the four ways. Way 1 has the fewest steps: it installs by package name from npm, with no download of the repository. Ways 2 to 4 use a local folder of the repository. Ways 3 and 4 make dsh use this folder, with no copy (way 2 uses the same install as way 3; we did not check it separately): after the install, do not delete or move this folder; to move it, uninstall first, move it, and install again. The `.duck/` folder in a project is the student's own record; installing and removing the plugin does not touch it.
 
@@ -162,7 +164,7 @@ The package name on npm is `deepseek-ducktor`. Choose one of the three methods b
 
 We tested the command-line method (headless). We did not run the plugin market or the plugin page (install or update).
 
-When you install from the command line, pnpm prints a `peerDependencies` WARN ("Issues with peer dependencies found" or "This might cause issues in your project"). The missing packages are the plugin's peerDependencies (`@deepseek-ai/cordis`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-skill`, `@deepseek-ai/schemastery`). dsh provides them at run time, so you can ignore this warning, and the lines suggesting a pnpm upgrade as well.
+For plugin 0.2.4 and earlier, when you install from the command line, pnpm prints a `peerDependencies` WARN ("Issues with peer dependencies found"). The missing packages are the plugin's peerDependencies (`@deepseek-ai/cordis`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-skill`, `@deepseek-ai/schemastery`). dsh provides them at run time, so you can ignore this warning, and the lines suggesting a pnpm upgrade as well. From 0.2.5 these four peers are optional; with the 0.2.5 package (tested with pnpm 11.28.5), pnpm no longer prints this WARN.
 
 To uninstall, click "卸载" (Uninstall) on the plugin page, or run `dsh plugin --profile <name> remove deepseek-ducktor`. For a new version: if you installed from the plugin market, update it in the market. If it is installed in the web or desktop profile (command-line installs included) and the plugin page shows "可更新" (update available), click "更新" (Update); the note "其他插件请先卸载再安装新版" (uninstall other plugins before installing a new version) in the install box of the plugin page does not apply to package-name installs. If it is installed in the headless profile, uninstall, then install by package name again. When you install by package name again, by default pnpm does not install a version published less than a day ago (minimumReleaseAge); you get the newest version published at least a day ago.
 
@@ -181,7 +183,7 @@ dsh plugin --profile web add /absolute/path/DeepSeek-Ducktor
 dsh plugin --profile headless add /absolute/path/DeepSeek-Ducktor
 ```
 
-The first line installs for `dsh web` in the browser, the second for `dsh` typed in a terminal (headless). If you use only one of them, run only that line. Install for each profile separately; `pnpm` must be on PATH. pnpm prints the same `peerDependencies` WARN as in way 1; you can ignore it. To uninstall, replace `add /absolute/path/DeepSeek-Ducktor` with `remove deepseek-ducktor`.
+The first line installs for `dsh web` in the browser, the second for `dsh` typed in a terminal (headless). If you use only one of them, run only that line. Install for each profile separately; `pnpm` must be on PATH. With a local path, pnpm installs the plugin as a link and prints a WARN (it starts with "The package deepseek-ducktor, which you have just pnpm linked, has the following peerDependencies" and includes "This might cause issues in your project"). dsh provides these packages at run time, so you can ignore it. To uninstall, replace `add /absolute/path/DeepSeek-Ducktor` with `remove deepseek-ducktor`.
 
 The Desktop profile is named `desktop`: open Desktop once, quit it completely, then use the `dsh` command that comes with Desktop (the Desktop menu "管理 dsh 命令…" (manage the dsh command) can register it in your terminal) to run `dsh plugin --profile desktop add /absolute/path/DeepSeek-Ducktor`, and open Desktop again.
 

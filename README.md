@@ -140,7 +140,9 @@ DeepSeek-Ducktor 并不替换你现有的模型，而是作为一套规则、技
 
 也可以照下面的步骤自己装。
 
-**环境要求**：DeepSeek Harness 0.2.1-rc.2 及以上、0.3 以下（`package.json` 的 `engines.dsh`，dsh 安装时会检查）。
+**环境要求**：DeepSeek Harness 0.2.1-rc.2 及以上、0.4 以下（`package.json` 的 `engines.dsh`。dsh 安装和启动时都会检查，不在范围内的不加载）。插件 0.2.5 在 dsh 0.2.2-rc.5 和 0.3.0-rc.2 上测过，见 `docs/验证记录.md`。
+
+插件 0.2.4 只支持 dsh 0.3 以下。dsh 升到 0.3 以后，0.2.4 装不上，已经装的也不加载，要把插件更新到 0.2.5。按包名装的，照方式一最后「出了新版」那段更新；用本机文件夹装的（方式二到方式四），更新文件夹（`git pull`，或重新下载解压）。
 
 四种方式任选一种。方式一步骤最少：按包名从 npm 装，不用下载仓库。方式二到方式四用本机的仓库文件夹。方式三、方式四让 dsh 直接用这个文件夹，不复制（方式二走的是和方式三同一套安装，没单独核对过）：装好以后，这个文件夹别删、别挪，要挪就先卸载，挪完重装。项目里的 `.duck/` 是学生自己的记录，装、卸插件都不会动它。
 
@@ -161,7 +163,7 @@ DeepSeek-Ducktor 并不替换你现有的模型，而是作为一套规则、技
 
 命令行这种做法实际装过（headless）；插件市场和插件页（安装、更新）这两种做法没有实际跑过。
 
-用命令行装的时候，pnpm 会打一段 `peerDependencies` 的 WARN（原文是「Issues with peer dependencies found」或「This might cause issues in your project」）。缺的是插件的 peerDependencies（`@deepseek-ai/cordis`、`@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-skill`、`@deepseek-ai/schemastery`），dsh 运行时会提供这几个包，这段警告可以不管；它提示升级 pnpm 的那几行也不用管。
+插件 0.2.4 及更早的版本，用命令行装的时候，pnpm 会打一段 `peerDependencies` 的 WARN（原文是「Issues with peer dependencies found」）。缺的是插件的 peerDependencies（`@deepseek-ai/cordis`、`@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-skill`、`@deepseek-ai/schemastery`），dsh 运行时会提供这几个包，这段警告可以不管；它提示升级 pnpm 的那几行也不用管。0.2.5 起这四个 peer 标成可选，用 0.2.5 的安装包实测（pnpm 11.28.5），pnpm 不再打这段 WARN。
 
 卸载：在插件页点「卸载」，或运行 `dsh plugin --profile <名字> remove deepseek-ducktor`。出了新版：用插件市场装的，在市场里更新。装在 web、desktop profile 里的（包括用命令行装的），插件页显示「可更新」时，点「更新」；插件页安装框里「其他插件请先卸载再安装新版」那句提示，不适用于按包名装的插件。装在 headless profile 里的，先卸载，再按包名装一次。按包名重装时，发布不满一天的版本，pnpm 默认不装（minimumReleaseAge），装上的是发布满一天的最新一版。
 
@@ -180,7 +182,7 @@ dsh plugin --profile web add /绝对路径/DeepSeek-Ducktor
 dsh plugin --profile headless add /绝对路径/DeepSeek-Ducktor
 ```
 
-第一行装给浏览器里的 `dsh web`，第二行装给终端里直接敲的 `dsh`（headless）。只用其中一种，就只跑那一行。每个 profile 单独装，需要 PATH 上有 `pnpm`。pnpm 打的 `peerDependencies` WARN 和方式一相同，可以不管。卸载把 `add /绝对路径/DeepSeek-Ducktor` 换成 `remove deepseek-ducktor`。
+第一行装给浏览器里的 `dsh web`，第二行装给终端里直接敲的 `dsh`（headless）。只用其中一种，就只跑那一行。每个 profile 单独装，需要 PATH 上有 `pnpm`。按本机路径装时 pnpm 用链接方式装入，会打一段 WARN（原文开头是「The package deepseek-ducktor, which you have just pnpm linked, has the following peerDependencies」，后面有「This might cause issues in your project」）。dsh 运行时会提供这几个包，可以不管。卸载把 `add /绝对路径/DeepSeek-Ducktor` 换成 `remove deepseek-ducktor`。
 
 Desktop 的 profile 名是 `desktop`：先打开一次 Desktop，完全退出，再用 Desktop 自带的 `dsh` 命令（Desktop 菜单「管理 dsh 命令…」可以把它注册到终端）运行 `dsh plugin --profile desktop add /绝对路径/DeepSeek-Ducktor`，然后重新打开 Desktop。
 
