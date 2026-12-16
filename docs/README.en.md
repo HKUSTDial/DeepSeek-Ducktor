@@ -141,7 +141,7 @@ Follow the steps in the "Install and quick start" section of docs/README.en.md i
 
 You can also install it yourself with the steps below.
 
-**Requirement**: DeepSeek Harness 0.2.1-rc.2 or later, below 0.4 (`engines.dsh` in `package.json`; dsh checks it at install and at startup and by default does not load the plugin outside it). We tested plugin 0.2.5 on dsh 0.2.2-rc.5 and 0.3.0-rc.2; see `docs/验证记录.md`.
+**Requirement**: DeepSeek Harness 0.2.1-rc.2 or later, below 0.4 (`engines.dsh` in `package.json`; dsh checks it at install and at startup and by default does not load the plugin outside it). We tested plugin 0.2.5 on dsh 0.2.2-rc.5, 0.3.0-rc.2 and 0.3.0-rc.3; see `docs/验证记录.md`.
 
 Plugin 0.2.4 supports only dsh below 0.3. After you upgrade dsh to 0.3, 0.2.4 does not install, and an installed 0.2.4 does not load: update the plugin to 0.2.5. If you installed by package name, follow the "For a new version" part at the end of way 1. Less than a day after 0.2.5 is published, an install by package name gets 0.2.4 (see the last sentence of that part; checked on dsh 0.3.0-rc.2 on the release day), and dsh 0.3 rejects it. In that case give the version: `dsh plugin --profile <name> add deepseek-ducktor@0.2.5` (it installed on the release day), or install from the Release asset: `dsh plugin --profile <name> add https://github.com/HKUSTDial/DeepSeek-Ducktor/releases/download/v0.2.5/deepseek-ducktor.tgz`. If you installed from a local folder (ways 2 to 4), update the folder (`git pull`, or download again and unzip into the same folder, over the old files).
 
