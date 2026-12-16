@@ -2,6 +2,7 @@
 // called the way dsh calls them (pre-step with the turn, pre-execute with the tool call).
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -44,6 +45,48 @@ test('editedFiles names the files of write, edit and the changing str_replace_ed
   assert.deepEqual(editedFiles('str_replace_editor', { command: 'view', path: 'a.md' }), [])
   assert.deepEqual(editedFiles('read', { file_path: 'a.md' }), [])
   assert.deepEqual(editedFiles('write', null), [])
+})
+
+test('editedFiles reads the files of an apply_patch call with duck.js patchPaths, indented headers too', () => {
+  const { patchPaths } = createRequire(import.meta.url)('../duck/bin/duck.js')
+  const patch = (...lines) => ({ input: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') })
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Update File: a.md', '@@', '-x', '+y'), patchPaths), ['a.md'])
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Add File: c.tex', '+z'), patchPaths), ['c.tex'])
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Delete File: d.md'), patchPaths), ['d.md'])
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Update File: a.md', '*** Move to: b.md', '@@', '-x', '+y'), patchPaths), ['a.md', 'b.md'])
+  // dsh accepts a header with leading blanks; the checkpoint must see it too.
+  assert.deepEqual(editedFiles('apply_patch', patch('  *** Add File: notes.md', '+z', '\t*** Delete File: old.md'), patchPaths), ['notes.md', 'old.md'])
+  // Code files are named as well; the extension rule is checkpointDecision's.
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Update File: run.py', '@@', '-x', '+y'), patchPaths), ['run.py'])
+  assert.deepEqual(editedFiles('apply_patch', { input: 42 }, patchPaths), [])
+  assert.deepEqual(editedFiles('apply_patch', {}, patchPaths), [])
+  // A Ducktor without patchPaths: apply_patch is not checked.
+  assert.deepEqual(editedFiles('apply_patch', patch('*** Add File: c.md', '+z')), [])
+})
+
+test('dsh checkpoint refuses an apply_patch call on a text draft, not one on a code file', async () => {
+  const project = temp({ '.duck/config.md': '开关：on\n', 'plan.md': 'a\n', 'run.py': 'a\n', 'old.md': 'x\n' })
+  process.env.XDG_STATE_HOME = temp()
+  const h = setup(project)
+  const call = (a, input) => h['tools/pre-execute']({ name: 'apply_patch', arguments: { input }, agent: a }, next)
+  const code = agent('p-code', project)
+  await h['agent/pre-step']({ agent: code, turn: 1, step: 1 }, next)
+  assert.equal(await call(code, '*** Begin Patch\n*** Update File: run.py\n@@\n-a\n+b\n*** End Patch'), ALLOW)
+  assert.equal(await call(code, 42), ALLOW)
+  const cases = [
+    '*** Begin Patch\n  *** Add File: notes.md\n+z\n*** End Patch',
+    '*** Begin Patch\n*** Update File: plan.md\n@@\n-a\n+b\n*** End Patch',
+    '*** Begin Patch\n*** Delete File: old.md\n*** End Patch',
+    '*** Begin Patch\n*** Update File: run.py\n*** Move to: run.md\n@@\n-a\n+b\n*** End Patch',
+  ]
+  for (const [i, input] of cases.entries()) {
+    const a = agent(`p-${i}`, project)
+    await h['agent/pre-step']({ agent: a, turn: 1, step: 1 }, next)
+    const out = await call(a, input)
+    assert.equal(out.kind, 'deny', input)
+    assert.match(out.reason, /这不是学生的拒绝/)
+  }
+  delete process.env.XDG_STATE_HOME
 })
 
 test('dsh checkpoint refuses the first text-draft edit of a turn and the rest of its step, before next()', async () => {
