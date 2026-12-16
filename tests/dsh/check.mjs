@@ -21,7 +21,7 @@ import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { duckContext, duckSkills, frameContext, isSubagent, projectOf, resolveDuckRoot, SOURCE_KIND } from '../../lib/duck.js'
 
 const require = createRequire(import.meta.url)
@@ -88,15 +88,28 @@ const contextBefore = (users, command) => {
 // ---------- the session objects of the dsh under test ----------
 
 // Subagent sessions and the project come from session.header in dsh; build two real sessions
-// with that dsh's own SessionStore and ask lib/duck.js about them.
+// with that dsh's own session classes and ask lib/duck.js about them. dsh 0.2.x builds them with
+// SessionStore.prepare(id, { meta }) from @deepseek-ai/dsh-session. From 0.2.3-alpha.3 on that is
+// gone (upgrade guides session-store-package, session-construction-data): the header comes from
+// buildSessionHeader and the Session from Session.fromData in @deepseek-ai/dsh-session-store, over
+// an empty ArraySessionData from @deepseek-ai/dsh-session-data.
 async function sessionShape() {
   const command = DSH.includes('/') ? [DSH] : (process.env.PATH ?? '').split(':').map(dir => join(dir, DSH))
   const entry = command.map(file => { try { return realpathSync(file) } catch { return undefined } }).find(Boolean)
   try {
-    const { SessionStore } = await import(createRequire(entry).resolve('@deepseek-ai/dsh-session'))
-    const store = { store: new Map(), counter: 0, projections: undefined }
-    const child = SessionStore.prototype.prepare.call(store, 'session-child', { meta: { cwd: PROJECT, origin: 'subagent', delegationDepth: 1 } })
-    const top = SessionStore.prototype.prepare.call(store, 'session-top', { meta: { cwd: PROJECT } })
+    const hostImport = specifier => import(pathToFileURL(createRequire(entry).resolve(specifier)).href)
+    const session = await hostImport('@deepseek-ai/dsh-session')
+    let make
+    if (typeof session.SessionStore?.prototype?.prepare === 'function') {
+      const store = { store: new Map(), counter: 0, projections: undefined }
+      make = (id, meta) => session.SessionStore.prototype.prepare.call(store, id, { meta })
+    } else {
+      const { Session } = await hostImport('@deepseek-ai/dsh-session-store')
+      const { ArraySessionData } = await hostImport('@deepseek-ai/dsh-session-data')
+      make = (id, meta) => Session.fromData(new ArraySessionData({ header: session.buildSessionHeader(id, meta), inheritedEventCount: 0, events: [] }), { mode: 'create' })
+    }
+    const child = make('session-child', { cwd: PROJECT, origin: 'subagent', delegationDepth: 1 })
+    const top = make('session-top', { cwd: PROJECT })
     check('real dsh sessions: subagent flag and project are read from session.header',
       isSubagent({ session: child }) && !isSubagent({ session: top }) && projectOf({ session: top }) === PROJECT)
   } catch (error) {
