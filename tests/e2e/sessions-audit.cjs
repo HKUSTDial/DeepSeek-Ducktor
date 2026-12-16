@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createRequire } = require('module');
+const { pathToFileURL } = require('url');
 const { readSessionEvents } = require('./session-log.cjs');
 
 // doctor-duck: the kind before the rename (until 2026-10-27), in the 10-25 and 10-26 sessions.
@@ -18,9 +19,15 @@ const isContext = (e) => e && e.type === 'user/message' && e.data && e.data.sour
 
 async function foldSurfaceOf(dsh) {
   if (!dsh) return undefined;
-  const entry = fs.realpathSync(dsh);
-  const { foldSurface } = await import(createRequire(entry).resolve('@deepseek-ai/dsh-session'));
-  return foldSurface;
+  const hostRequire = createRequire(fs.realpathSync(dsh));
+  // dsh 0.2.3-alpha.3 moved foldSurface from @deepseek-ai/dsh-session to @deepseek-ai/dsh-session-store
+  // (upgrade guide session-store-package): the new package first, then the old one.
+  for (const pkg of ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session']) {
+    let mod;
+    try { mod = await import(pathToFileURL(hostRequire.resolve(pkg)).href); } catch { continue; }
+    if (typeof mod.foldSurface === 'function') return mod.foldSurface;
+  }
+  throw new Error(`no foldSurface in @deepseek-ai/dsh-session-store or @deepseek-ai/dsh-session of the dsh at ${dsh}`);
 }
 
 function sessionFiles(home) {
