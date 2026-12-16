@@ -1,6 +1,6 @@
 {
   "name": "deepseek-ducktor",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Ducktor, the research mentor that explains why, as a native DeepSeek Harness plugin.",
   "type": "module",
   "main": "index.js",
