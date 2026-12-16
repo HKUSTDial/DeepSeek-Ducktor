@@ -21,7 +21,8 @@ export function apply(ctx) {
     try {
       const { agent } = payload
       const tools = ctx.get('tools')
-      report.tools = tools.getAll(agent).map(t => t.name)
+      // dsh 0.3 lists them with getAll, 0.2.2 with definitions.
+      report.tools = (typeof tools.getAll === 'function' ? tools.getAll(agent) : tools.definitions(agent)).map(t => t.name)
       const { name: tool, arguments: args } = JSON.parse(call)
       if (report.tools.includes(tool)) {
         report.result = await tools.execute({ calls: [{ id: 'duck-probe-1', name: tool, arguments: JSON.stringify(args) }], signal: AbortSignal.timeout(20000), agent })
