@@ -24,8 +24,8 @@
 #     Run it yourself in a terminal (e.g. a tmux window).
 #   - OIDC=1 is for .github/workflows/publish.yml. npm exchanges the job's OIDC token for a short-lived
 #     publish token (npm trusted publishing), so there is no login, no TTY, no confirmation and no logout.
-#     It runs only where GITHUB_ACTIONS=true and ACTIONS_ID_TOKEN_REQUEST_URL is set (a job with
-#     permission id-token: write). It needs npm 11.5.1 and node 22.14.0 or later; STAGE=1 needs npm 11.15.0.
+#     It runs only where GITHUB_ACTIONS=true, RUNNER_ENVIRONMENT=github-hosted and
+#     ACTIONS_ID_TOKEN_REQUEST_URL is set (a job with permission id-token: write). It needs npm 11.5.1 and node 22.14.0 or later; STAGE=1 needs npm 11.15.0.
 #     The checks before the publish are the same as in the publish mode.
 #   - STAGE=1 (with OIDC=1) runs `npm stage publish` instead of `npm publish`: the version waits in
 #     Staged Packages on npmjs.com until a maintainer approves it with 2FA. Use it when the trusted
@@ -38,7 +38,7 @@
 # Environment:
 #   CHECK_ONLY=1, PACK_ONLY=1, OIDC=1
 #                               see above; at most one of them
-#   STAGE=1                     with OIDC=1 only: stage the version instead of publishing it
+#   STAGE=1                     with OIDC=1: stage the version instead of publishing it (ignored otherwise)
 #   OUT=<dir>                   where PACK_ONLY writes deepseek-ducktor.tgz (default: the current directory)
 #   TGZ=<file> EXPECT_SHA256=<hex>
 #                               use this local tarball instead of the Release asset; its sha256 must be
@@ -88,14 +88,11 @@ if [ "${OIDC:-}" = 1 ]; then
   [ "$MODE" = publish ] || die "set OIDC, CHECK_ONLY or PACK_ONLY, not two of them"
   { [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; } \
     || die "OIDC=1 runs only in a GitHub Actions job with permission id-token: write"
+  [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || die "OIDC=1 needs a GitHub-hosted runner (npm trusted publishing supports no other)"
   [ -z "${TGZ:-}" ] || die "OIDC=1 publishes the Release asset; TGZ is for the manual publish"
+  case ${STAGE:-} in ''|0|1) ;; *) die "STAGE must be 0 or 1, not $STAGE" ;; esac
   MODE=oidc
 fi
-case ${STAGE:-} in
-  ''|0) ;;
-  1) [ "$MODE" = oidc ] || die "STAGE=1 works only with OIDC=1" ;;
-  *) die "STAGE must be 0 or 1, not $STAGE" ;;
-esac
 if [ "$MODE" = publish ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
   die "publishing needs a real terminal (npm asks for the 2FA code only on a TTY); CHECK_ONLY=1 runs without one"
 fi

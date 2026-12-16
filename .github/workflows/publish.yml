@@ -3,7 +3,7 @@
 # Steps and the one-time setup on npmjs.com: scripts/发布流程.md.
 #
 # release (published, not a prerelease): checks and publishes the version of the Release tag.
-# workflow_dispatch: mode check runs every check and sends nothing; publish runs `npm publish`;
+# workflow_dispatch: mode check runs every check and publishes nothing; publish runs `npm publish`;
 # stage runs `npm stage publish` (a maintainer then approves the version on npmjs.com).
 # The script comes from the tag that is published, so a tag without OIDC mode can only be checked.
 name: publish
@@ -92,7 +92,9 @@ jobs:
           # a prerelease goes to the dist-tag next, as in the manual steps
           if [[ $VERSION == *-* ]]; then vars+=(DIST_TAG=next); fi
           if [ "$MODE" = check ]; then
-            env "${vars[@]}" CHECK_ONLY=1 bash scripts/publish-npm.sh "$VERSION"
+            # without these two variables npm does not ask for an OIDC token in the dry run
+            env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+              "${vars[@]}" CHECK_ONLY=1 bash scripts/publish-npm.sh "$VERSION"
             exit 0
           fi
           if ! grep -q '^#   OIDC=1' scripts/publish-npm.sh; then
