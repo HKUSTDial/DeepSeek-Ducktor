@@ -920,7 +920,8 @@ function setup() {
   // request, one probe run whose model row names a provider with no adapter: dsh stops before
   // sending anything (even with a stored key), and by then the session log holds what the
   // first request would carry. It must hold this checkout's context and the /duck command.
-  // (dsh's title model follows the request's route unless a patch names one for it.)
+  // (Up to dsh 0.3 the title model follows the request's route unless a patch names one for it.
+  // Since 0.4 titles prefer DeepSeek Flash, so with a stored key the probe may send a title request.)
   const probePatch = path.join(path.dirname(PROJECT), 'probe.patch.yml');
   fs.writeFileSync(probePatch, "- id: agent-default-model\n  name: '@deepseek-ai/dsh-agent-default-model'\n  config:\n    provider: deepseek-ducktor-probe-no-adapter\n    model: none\n");
   const probe = parse(host(['--profile', PROFILE, '--patch', probePatch, '--json', '/duck 菜单'], { timeout: 120000 }).stdout || '');

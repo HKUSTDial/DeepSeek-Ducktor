@@ -1,14 +1,16 @@
 // The Ducktor tab in a real `dsh web`, driven by headless Chromium. Sends no prompt.
 //
-//   node tests/web/sidebar.mjs <launch-url> <outprefix> <project-dir> [poll] [dark]
+//   node tests/web/sidebar.mjs <launch-url> <outprefix> <project-dir> [poll] [report] [bare] [dark]
 //
 // Start `dsh web --no-open --host 127.0.0.1 --port <p>` in a dsh home whose web profile has this
 // plugin, pass the tokenized URL it prints, and a project whose .duck/ has something in it (for
 // example tests/fixtures/duck-files copied to <project>/.duck with 开关：on). The script registers
 // the project as a workspace, opens a new Session there, opens the right sidebar and the Ducktor tab,
 // and saves screenshots and the panel text under <outprefix>. With `poll` it then appends a line
-// to .duck/decisions.md and checks the open panel shows it within 15 seconds. Exit code 1 when a
-// step fails.
+// to .duck/decisions.md and checks the open panel shows it within 15 seconds. With `report` it
+// clicks the first report and checks dsh shows the file. `bare` is for a project whose .duck/ holds
+// only config.md: the panel must say there is no record yet and list no unreadable file. Exit code
+// 1 when a step fails.
 //
 // Needs playwright-core and a Chromium build (none are dependencies of this package):
 //   PLAYWRIGHT_CORE  directory of an installed playwright-core package
@@ -55,6 +57,10 @@ try {
   await page.waitForTimeout(3000)
   await snap('duck')
   note('panel', (await page.locator('.ds-ducktor').first().innerText()).replace(/\n+/g, ' / ').slice(0, 1500))
+  const panel = await page.locator('.ds-ducktor').first().innerText()
+  const readable = !panel.includes('读不出来') && (steps.includes('bare') ? panel.includes('还没有记录') : panel.includes('这次 AI 替你定的'))
+  note('files', readable ? 'read' : 'NOT read')
+  if (!readable) failed = true
   // The host injects Ducktor's cards and the plugin's own mentor/cards into the page.
   const ids = await page.evaluate(() => (window.__DEEPSEEK_DUCKTOR__?.cards ?? []).map(card => card.id))
   note('cards', ids.length, ids.join(' '))
@@ -70,6 +76,18 @@ try {
   await page.locator('.ds-ducktor').evaluate(el => { el.scrollTop = el.scrollHeight })
   await page.waitForTimeout(500)
   await snap('bottom')
+  if (steps.includes('report')) {
+    const link = page.locator('.ds-ducktor section', { hasText: '报告' }).last().locator('button.ds-ducktor-link').first()
+    const title = await link.innerText()
+    await link.click()
+    await page.waitForTimeout(4000)
+    await snap('report')
+    // The preview draws the report's own body; the panel only ever shows its title.
+    const heading = process.env.REPORT_TEXT ?? ''
+    const shown = heading !== '' && await page.getByText(heading).first().isVisible().catch(() => false)
+    note('report', title, shown ? 'opened' : 'NOT opened')
+    if (!shown) failed = true
+  }
 } catch (error) {
   failed = true
   note('error', String(error?.stack ?? error).slice(0, 800))

@@ -184,7 +184,8 @@ function buildModel(raw, cards) {
   const reports = (raw.reports ?? []).map(report => ({ name: report.name, path: report.path, ...parseReport(report.text) }))
   const latestChecks = reports.find(report => report.checks.length > 0)
   return {
-    switch: parseSwitch(raw.config),
+    // A config.md that is there and cannot be read says nothing about the switch.
+    switch: raw.configUnread ? 'unread' : parseSwitch(raw.config),
     hasDuck: raw.config !== undefined,
     decisions,
     notes,
@@ -199,7 +200,7 @@ function buildModel(raw, cards) {
 // ---------------------------------------------------------------- view (pure given h)
 
 // off is the fresh-install state, so it reads as not turned on (skills/duck/SKILL.md: 不说「关掉了」).
-const SWITCH_LABEL = { on: '开着', quiet: '安静模式', off: '没开启', idle: '没开启', unset: '没开启' }
+const SWITCH_LABEL = { on: '开着', quiet: '安静模式', off: '没开启', idle: '没开启', unset: '没开启', unread: '开关没读到' }
 const WHO_LABEL = { confirm: '待你确认', student: '你定的', ai: 'AI 定的', other: '' }
 
 function section(title, count, children, note) {
@@ -261,7 +262,8 @@ function panelView(model, ui) {
   if (model === undefined) return h('div', { className: 'ds-ducktor' }, header, h('p', { className: 'ds-ducktor-note' }, '正在读这个项目的 .duck/ …'))
   const empty = model.decisions.length === 0 && model.notes.length === 0 && model.reports.length === 0
   const on = model.switch === 'on' || model.switch === 'quiet'
-  const intro = on && !empty ? null : h('div', { className: 'ds-ducktor-intro' },
+  const intro = model.switch === 'unread' ? h('div', { className: 'ds-ducktor-intro' },
+    h('p', null, '.duck/config.md 没读出来，不知道 Ducktor 的开关在这个项目里是什么状态。原因在最下面一行。')) : on && !empty ? null : h('div', { className: 'ds-ducktor-intro' },
     h('p', null, on || (model.hasDuck && model.switch !== 'unset')
       ? `Ducktor 在这个项目里${SWITCH_LABEL[model.switch] ?? model.switch}${model.switch === 'off' ? '（开关写着 off，和刚装好时一样）' : ''}。`
       : 'Ducktor 还没在这个项目开启。'),
@@ -335,59 +337,110 @@ const CSS = `
 
 // ---------------------------------------------------------------- host wiring
 
-function fileAddress(sessionId, path) {
+function fileAddress(sessionId, path, hostId) {
   const encode = segment => encodeURIComponent(segment).replace(/%3A/gi, ':')
-  return `dsh-resource://file/session/${encode(sessionId)}/${path.split('/').map(encode).join('/')}`
+  const query = hostId === undefined ? '' : `?host=${encodeURIComponent(hostId)}`
+  return `dsh-resource://file/session/${encode(sessionId)}/${path.replace(/\\/g, '/').split('/').map(encode).join('/')}${query}`
 }
 
 function failure(error) {
   return error?.code ?? error?.message ?? String(error)
 }
 
+/** A project-relative path below the project folder, in that folder's own path style. */
+function pathIn(root, path) {
+  const windows = /^[A-Za-z]:[/\\]|^\\\\/.test(root) && root.includes('\\')
+  return `${root.replace(/[/\\]+$/, '')}${windows ? '\\' : '/'}${windows ? path.replace(/\//g, '\\') : path}`
+}
+
+/**
+ * Reads .duck/ through the workspace-files Remote.
+ *
+ * dsh up to 0.3 takes a path relative to the project: read(sessionId, path, ...). Since
+ * 0.4.0-alpha.2 it takes { path, hostId? } with an absolute path and refuses a string as
+ * gateway/input-invalid. The page does not say which dsh it runs on, so the first call goes out in
+ * the old form, and that refusal switches this reader to the new one.
+ *
+ * `project` is where the session works: { root, hostId? }, from projectOf().
+ */
 function createReader(remote) {
-  const files = () => remote.workspaceFiles
-  async function readText(sessionId, path, signal) {
-    let result = await files().read(sessionId, path, {}, signal)
+  let located = false
+  const refused = result => !result.ok && result.error?.code === 'gateway/input-invalid'
+  async function ask(method, sessionId, project, path, ...rest) {
+    const files = remote.workspaceFiles
+    if (!located) {
+      const result = await files[method](sessionId, path, ...rest)
+      if (!refused(result)) return result
+    }
+    if (!project?.root) return { ok: false, error: { code: 'no-project-folder' } }
+    const location = { path: pathIn(project.root, path), ...(project.hostId === undefined ? {} : { hostId: project.hostId }) }
+    const result = await files[method](sessionId, location, ...rest)
+    if (!refused(result)) located = true
+    return result
+  }
+  async function readText(sessionId, project, path, signal) {
+    let result = await ask('read', sessionId, project, path, {}, signal)
     if (!result.ok) return { error: result.error }
     let text = result.value.text
     for (let page = 0; !result.value.eof && page < 20; page++) {
-      result = await files().read(sessionId, path, { offset: result.value.offset + result.value.lines }, signal)
+      result = await ask('read', sessionId, project, path, { offset: result.value.offset + result.value.lines }, signal)
       if (!result.ok) return { error: result.error }
-      text += result.value.text
+      // A page ends without its line break.
+      text += `\n${result.value.text}`
     }
     return { text }
   }
-  const missing = error => /not-found|not-directory/.test(failure(error))
+  const missing = error => /^workspace-file\/(not-found|not-directory)$/.test(failure(error))
   return {
     /** A cheap fingerprint of .duck/, so the panel rereads only when something changed. */
-    async signature(sessionId, signal) {
-      const parts = await Promise.all(Object.values(FILES).map(path => files().stat(sessionId, path, signal)
-        .then(result => result.ok ? result.value.version : '-', () => '?')))
-      const listing = await files().list(sessionId, REPORTS, signal).then(result => result.ok
-        ? result.value.entries.map(entry => `${entry.name}:${entry.size ?? ''}`).join(',') : '-', () => '?')
+    async signature(sessionId, project, signal) {
+      const parts = await Promise.all(Object.values(FILES).map(path => ask('stat', sessionId, project, path, signal)
+        .then(result => result.ok ? result.value.version : `-${failure(result.error)}`, () => '?')))
+      const listing = await ask('list', sessionId, project, REPORTS, signal).then(result => result.ok
+        ? result.value.entries.map(entry => `${entry.name}:${entry.size ?? ''}`).join(',') : `-${failure(result.error)}`, () => '?')
       return `${parts.join('|')}|${listing}`
     },
-    async load(sessionId, signal) {
+    async load(sessionId, project, signal) {
       const raw = { errors: [] }
       await Promise.all(Object.entries(FILES).map(async ([key, path]) => {
-        const result = await readText(sessionId, path, signal)
+        const result = await readText(sessionId, project, path, signal)
         if (result.text !== undefined) raw[key] = result.text
-        else if (!missing(result.error)) raw.errors.push(`${path}（${failure(result.error)}）`)
+        else if (!missing(result.error)) {
+          raw.errors.push(`${path}（${failure(result.error)}）`)
+          if (key === 'config') raw.configUnread = true
+        }
       }))
-      const listing = await files().list(sessionId, REPORTS, signal)
+      const listing = await ask('list', sessionId, project, REPORTS, signal)
       raw.reports = []
       if (listing.ok) {
         const names = listing.value.entries.filter(entry => entry.type === 'file' && entry.name.endsWith('.md'))
           .map(entry => entry.name).sort().reverse().slice(0, 12)
         raw.reports = await Promise.all(names.map(async (name) => {
           const path = `${REPORTS}/${name}`
-          const result = await readText(sessionId, path, signal)
+          const result = await readText(sessionId, project, path, signal)
           return { name, path, text: result.text ?? '' }
         }))
       } else if (!missing(listing.error)) raw.errors.push(`${REPORTS}（${failure(listing.error)}）`)
       return raw
     },
+    /** The address dsh opens a report by; absolute wherever the Remote wants absolute paths. */
+    address(sessionId, project, path) {
+      return located && project?.root ? fileAddress(sessionId, pathIn(project.root, path), project.hostId) : fileAddress(sessionId, path)
+    },
   }
+}
+
+/**
+ * The project .duck/ belongs to: the folder the session was created in, as on the server side
+ * (projectOf in lib/duck.js), also after the session moved to another working directory. On an
+ * execution host it is that host's folder, the only place the Remote lets this session read. dsh
+ * gives every tab body these two hooks and answers undefined for a key it does not have.
+ */
+function projectOf(props) {
+  const host = props.useProjection?.('workingDirectoryHost') ?? undefined
+  const projected = props.useProjection?.('workingDirectory') ?? undefined
+  const cwd = props.useSession?.(session => session?.cwd)
+  return { root: host?.cwd ?? cwd ?? projected, hostId: host?.id }
 }
 
 function makeBody(reader) {
@@ -396,6 +449,7 @@ function makeBody(reader) {
     const info = typeof props.useTabInfo === 'function' ? props.useTabInfo() : undefined
     const tab = info?.tab
     const visible = tab?.visible !== false
+    const { root, hostId } = projectOf(props)
     const [model, setModel] = React.useState(undefined)
     const [loading, setLoading] = React.useState(false)
     const [open, setOpen] = React.useState({})
@@ -405,14 +459,15 @@ function makeBody(reader) {
       if (!visible || sessionId === undefined) return undefined
       const controller = new AbortController()
       const { signal } = controller
+      const project = { root, hostId }
       let timer
       const tick = async (force) => {
         try {
-          const signature = await reader.signature(sessionId, signal)
+          const signature = await reader.signature(sessionId, project, signal)
           if (signal.aborted) return
           if (force || signature !== last.current) {
             setLoading(true)
-            const raw = await reader.load(sessionId, signal)
+            const raw = await reader.load(sessionId, project, signal)
             if (signal.aborted) return
             last.current = signature
             setModel(buildModel(raw, globalThis.__DEEPSEEK_DUCKTOR__?.cards))
@@ -431,9 +486,9 @@ function makeBody(reader) {
         controller.abort()
         clearTimeout(timer)
       }
-    }, [sessionId, visible, nonce])
+    }, [sessionId, root, hostId, visible, nonce])
     const openReport = typeof tab?.actions?.openResource === 'function'
-      ? path => tab.actions.openResource(fileAddress(sessionId, path))
+      ? path => tab.actions.openResource(reader.address(sessionId, { root, hostId }, path))
       : undefined
     return panelView(model, {
       loading,
@@ -475,6 +530,7 @@ module.exports = {
   // For tests.
   parse: { parseSwitch, parseDecisions, parseNotebook, parseReport, pickCards, buildModel },
   view: { panelView },
+  host: { createReader, projectOf, makeBody },
 }
 return module.exports
 } })

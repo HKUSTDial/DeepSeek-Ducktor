@@ -22,6 +22,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { runInNewContext } from 'node:vm'
 import { duckContext, duckSkills, frameContext, isSubagent, projectOf, resolveDuckRoot, SOURCE_KIND } from '../../lib/duck.js'
 
 const require = createRequire(import.meta.url)
@@ -260,6 +261,14 @@ async function freePort() {
   })
 }
 
+/** client/client.js as the page's module loader runs it; nothing here draws, so React is empty. */
+function loadClient() {
+  let exports
+  const window = { __ModuleLoader__: { load: ({ factory }) => { exports = factory(() => ({})) } } }
+  runInNewContext(readFileSync(join(REPO, 'client', 'client.js'), 'utf8'), { window, globalThis: {}, console })
+  return exports
+}
+
 async function web() {
   setSwitch('on')
   const port = await freePort()
@@ -312,6 +321,16 @@ async function web() {
     check('web: skills/list has the 14 commands, user-only, at their real paths',
       skills.length === expected.length && skills.every(s => s.modelInvocable === false && s.path === join(ROOT, 'skills', s.name, 'SKILL.md')),
       JSON.stringify(skills.map(s => [s.name, s.modelInvocable])))
+    // The sidebar tab's own reader (client/client.js) over this server. The page calls by position and
+    // dsh's generated client names the arguments: the second is `path` up to dsh 0.3 and `location`
+    // since 0.4, whatever the caller puts in it.
+    const wire = (method, args) => callArgs(`workspaceFiles/${method}`, { workspaceFileScopeId: sessionId, ...args })
+    const second = (await wire('stat', { path: '.duck/config.md' })).result?.error?.code === 'gateway/arguments-invalid' ? 'location' : 'path'
+    const overHttp = method => async (_id, target, ...rest) => (await wire(method, { [second]: target, ...(method === 'read' ? { range: rest[0] } : {}) })).result
+    const reader = loadClient().host.createReader({ workspaceFiles: { stat: overHttp('stat'), read: overHttp('read'), list: overHttp('list') } })
+    const raw = await reader.load(sessionId, { root: PROJECT }, new AbortController().signal)
+    check('web: the sidebar tab reads the project\'s .duck/, files that are not there are no error',
+      /^开关：on$/mu.test(raw.config ?? '') && raw.errors.length === 0, JSON.stringify({ config: raw.config, errors: raw.errors }))
     await call('session/prompt', { requestId: `req-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: '/duck-review 帮我看看' }] })
     let users = []
     for (let i = 0; i < 60 && !users.some(m => m.source?.kind === 'skill-invocation'); i += 1) {

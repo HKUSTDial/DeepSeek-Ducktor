@@ -7,18 +7,19 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { describe, test } from 'node:test'
 import { readCards } from '../lib/cards.js'
+import { projectOf as hostProjectOf } from '../lib/duck.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '..')
 const fixture = join(here, 'fixtures', 'duck-files')
 
 /** Run the bundle the way the page's module loader does, with React replaced by a tree builder. */
-function loadClient() {
+function loadClient(hooks = { useState: () => { throw new Error('hooks need a page') } }) {
   const createElement = (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) })
-  const react = { createElement, useState: () => { throw new Error('hooks need a page') } }
+  const react = { createElement, ...hooks }
   let exports
   const window = { __ModuleLoader__: { load: ({ id, factory }) => { assert.equal(id, 'deepseek-ducktor'); exports = factory(() => react) } } }
-  runInNewContext(readFileSync(join(repo, 'client', 'client.js'), 'utf8'), { window, globalThis: {}, console })
+  runInNewContext(readFileSync(join(repo, 'client', 'client.js'), 'utf8'), { window, globalThis: {}, console, AbortController, setTimeout: () => 0, clearTimeout: () => {} })
   return exports
 }
 
@@ -189,6 +190,13 @@ describe('model and view', () => {
     assert.match(text, /\/duck on/)
     assert.doesNotMatch(text, /关着|关掉/)
   })
+  test('a config.md that cannot be read is not shown as not turned on', () => {
+    const errors = ['.duck/config.md（gateway/internal）']
+    const text = textOf(client.view.panelView(buildModel({ configUnread: true, errors }, cards), { loading: false, open: {}, toggle() {}, refresh() {} }))
+    assert.match(text, /开关没读到/)
+    assert.match(text, /读不出来：\.duck\/config\.md/)
+    assert.doesNotMatch(text, /没开启|还没在这个项目开启|\/duck on/)
+  })
   test('a tag that is neither 你定 nor AI 定 is shown as written', () => {
     // A real DeepSeek turn in the Web GUI wrote this line (2026-10-26).
     const line = '- 2026-10-26 ▸ 决策：判 Accept with Revisions、缩范围重写，不按现稿投 10-30（我定）；保留 64-token 块与免训练路线（我定）'
@@ -211,5 +219,160 @@ describe('model and view', () => {
     // A ## heading is drawn as a label, not as raw markdown.
     assert.match(textOf(tree), /代表作经典/)
     assert.doesNotMatch(textOf(tree), /##/)
+  })
+})
+
+describe('reading .duck/ through the workspace-files Remote', () => {
+  const files = { '.duck/config.md': '开关：on\n', '.duck/decisions.md': '- 2026-10-25 ▸ 决策：补 3 个 seed（你定）\n- 2026-10-26 ▸ 决策：主表换口径（AI 定）\n- 2026-10-27 ▸ 决策：删一行（你定）\n', '.duck/reports/a.md': '# A\n' }
+  const refuse = code => ({ ok: false, error: { code } })
+  /**
+   * A Remote with the call form of one dsh: `string` paths relative to the project (up to 0.3) or
+   * `location` objects with an absolute path below `root` (since 0.4). Pages are cut as
+   * dsh cuts them (cutPage): here one line each, offsets from 1, no line break at the end.
+   */
+  function fakeRemote(form, root) {
+    const calls = []
+    const at = (target) => {
+      if (form === 'string') return typeof target === 'string' ? target : undefined
+      if (target === null || typeof target !== 'object') return undefined
+      const path = target.path.replaceAll('\\', '/')
+      return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : '(outside)'
+    }
+    const call = (method, answer) => (sessionId, target, ...rest) => {
+      calls.push([method, target])
+      const path = at(target)
+      return Promise.resolve(path === undefined ? refuse('gateway/input-invalid') : answer(path, ...rest))
+    }
+    return {
+      calls,
+      workspaceFiles: {
+        stat: call('stat', path => files[path] === undefined ? refuse('workspace-file/not-found') : { ok: true, value: { version: `v${files[path].length}` } }),
+        read: call('read', (path, options) => {
+          if (files[path] === undefined) return refuse('workspace-file/not-found')
+          const lines = files[path].replace(/\n$/, '').split('\n')
+          const offset = options.offset ?? 1
+          assert.ok(offset >= 1 && offset <= lines.length)
+          return { ok: true, value: { text: lines[offset - 1], offset, lines: 1, eof: offset === lines.length } }
+        }),
+        list: call('list', path => path === '.duck/reports' ? { ok: true, value: { entries: [{ name: 'a.md', type: 'file', size: 4 }] } } : refuse('workspace-file/not-found')),
+      },
+    }
+  }
+  const signal = new AbortController().signal
+
+  test('dsh up to 0.3: project-relative strings only, never an object', async () => {
+    const remote = fakeRemote('string')
+    const reader = client.host.createReader(remote)
+    const project = { root: '/home/me/p' }
+    await reader.signature('s1', project, signal)
+    const raw = await reader.load('s1', project, signal)
+    assert.equal(raw.config, '开关：on')
+    assert.equal(raw.reports[0].text, '# A')
+    assert.deepEqual(plain(raw.errors), [])
+    assert.ok(remote.calls.every(([, target]) => typeof target === 'string'))
+    assert.equal(reader.address('s1', project, '.duck/reports/a.md'), 'dsh-resource://file/session/s1/.duck/reports/a.md')
+  })
+  test('dsh 0.4: the refused string switches the reader to absolute paths, once', async () => {
+    const remote = fakeRemote('location', '/home/me/p')
+    const reader = client.host.createReader(remote)
+    const project = { root: '/home/me/p/' }
+    await reader.signature('s1', project, signal)
+    const before = remote.calls.length
+    const raw = await reader.load('s1', project, signal)
+    assert.equal(parseDecisions(raw.decisions).length, 3)
+    assert.equal(raw.reports[0].text, '# A')
+    // notebook.md and background.md are not there: not an error.
+    assert.deepEqual(plain(raw.errors), [])
+    assert.ok(remote.calls.slice(before).every(([, target]) => typeof target === 'object' && !('hostId' in target)))
+    assert.equal(reader.address('s1', project, '.duck/reports/a.md'), 'dsh-resource://file/session/s1//home/me/p/.duck/reports/a.md')
+  })
+  test('dsh 0.4 on an execution host and on Windows', async () => {
+    const remote = fakeRemote('location', 'C:/me/p')
+    const reader = client.host.createReader(remote)
+    const project = { root: 'C:\\me\\p', hostId: 'box 1' }
+    const raw = await reader.load('s1', project, signal)
+    assert.equal(raw.config, '开关：on')
+    assert.deepEqual(plain(remote.calls.at(-1)[1]), { path: 'C:\\me\\p\\.duck\\reports\\a.md', hostId: 'box 1' })
+    assert.equal(reader.address('s1', project, '.duck/reports/a.md'), 'dsh-resource://file/session/s1/C:/me/p/.duck/reports/a.md?host=box%201')
+  })
+  test('dsh 0.4 before the page knows the project folder: said as errors, and it recovers', async () => {
+    const reader = client.host.createReader(fakeRemote('location', '/p'))
+    const early = await reader.load('s1', { root: undefined }, signal)
+    assert.equal(early.errors.length, 5)
+    assert.match(early.errors[0], /no-project-folder/)
+    assert.equal(early.configUnread, true)
+    const first = await reader.signature('s1', { root: undefined }, signal)
+    const later = await reader.signature('s1', { root: '/p' }, signal)
+    assert.notEqual(first, later)
+    assert.deepEqual(plain((await reader.load('s1', { root: '/p' }, signal)).errors), [])
+  })
+  test('a refusal of both forms is an error and switches nothing', async () => {
+    const remote = fakeRemote('string')
+    const refusing = { workspaceFiles: { ...remote.workspaceFiles, list: () => Promise.resolve(refuse('gateway/input-invalid')) } }
+    const reader = client.host.createReader(refusing)
+    const raw = await reader.load('s1', { root: '/p' }, signal)
+    assert.deepEqual(plain(raw.errors), ['.duck/reports（gateway/input-invalid）'])
+    assert.equal((await reader.load('s1', { root: '/p' }, signal)).config, '开关：on')
+    assert.equal(reader.address('s1', { root: '/p' }, 'a.md'), 'dsh-resource://file/session/s1/a.md')
+  })
+  test('the fingerprint tells one refusal from another, so the panel rereads', async () => {
+    const answers = code => ({ workspaceFiles: { stat: () => Promise.resolve(refuse(code)), list: () => Promise.resolve(refuse(code)) } })
+    const print = code => client.host.createReader(answers(code)).signature('s1', { root: '/p' }, signal)
+    assert.notEqual(await print('gateway/internal'), await print('workspace-file/not-found'))
+  })
+  test('only a missing file is no error; a session dsh does not find is one', async () => {
+    const answers = code => ({ workspaceFiles: { read: () => Promise.resolve(refuse(code)), list: () => Promise.resolve(refuse(code)) } })
+    const load = code => client.host.createReader(answers(code)).load('s1', { root: '/p' }, signal)
+    assert.equal((await load('workspace-file/not-found')).errors.length, 0)
+    const lost = await load('gateway/lookup-not-found')
+    assert.equal(lost.errors.length, 5)
+    assert.equal(lost.configUnread, true)
+  })
+  test('the project folder is the one the session was created in, as on the server side', () => {
+    const props = (values, cwd) => ({ useProjection: key => values[key], useSession: select => select({ cwd }) })
+    const { projectOf } = client.host
+    // The session moved to a worktree: .duck/ stays where lib/duck.js looks for it.
+    const moved = plain(projectOf(props({ workingDirectoryHost: null, workingDirectory: '/worktree' }, '/own')))
+    assert.deepEqual(moved, { root: '/own' })
+    assert.equal(moved.root, hostProjectOf({ session: { header: { cwd: '/own' } } }))
+    assert.deepEqual(plain(projectOf(props({ workingDirectoryHost: { id: 'h', cwd: '/far' }, workingDirectory: '/near' }, '/own'))), { root: '/far', hostId: 'h' })
+    assert.deepEqual(plain(projectOf(props({ workingDirectory: '/near' }, undefined))), { root: '/near' })
+    assert.deepEqual(plain(projectOf({})), {})
+  })
+  test('the tab body passes the project on, rereads when it changes, and opens reports in it', async () => {
+    const effects = []
+    const states = []
+    const page = loadClient({
+      useState: (initial) => { const at = states.length; states.push(initial); return [initial, (value) => { states[at] = value }] },
+      useRef: current => ({ current }),
+      useEffect: (run, deps) => { effects.push({ run, deps }) },
+    })
+    const seen = []
+    const reader = {
+      signature: (id, project) => { seen.push(['signature', id, plain(project)]); return Promise.resolve('x') },
+      load: (id, project) => { seen.push(['load', id, plain(project)]); return Promise.resolve({ config: '开关：on', reports: [], errors: [] }) },
+      address: (id, project, path) => `${id} ${JSON.stringify(project)} ${path}`,
+    }
+    const opened = []
+    const body = page.host.makeBody(reader)
+    const project = { root: '/far', hostId: 'h' }
+    const props = {
+      sessionId: 's1', useSession: select => select({ cwd: '/own' }),
+      useProjection: key => ({ workingDirectoryHost: { id: 'h', cwd: '/far' } })[key],
+      useTabInfo: () => ({ tab: { visible: true, actions: { openResource: address => opened.push(address) } } }),
+    }
+    body(props)
+    assert.ok(effects[0].deps.includes('/far') && effects[0].deps.includes('h'))
+    effects[0].run()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(seen, [['signature', 's1', project], ['load', 's1', project]])
+    // Draw again with a model that has one report, and click it.
+    const drawn = loadClient({
+      useState: initial => [initial === undefined ? client.parse.buildModel({ config: '开关：on', reports: [{ name: 'a.md', path: '.duck/reports/a.md', text: '# A' }], errors: [] }, []) : initial, () => {}],
+      useRef: current => ({ current }), useEffect: () => {},
+    }).host.makeBody(reader)(props)
+    const walk = (node) => { if (node && typeof node === 'object') { if (node.type === 'button' && textOf(node) === 'A') node.props.onClick(); node.children.forEach(walk) } }
+    walk(drawn)
+    assert.deepEqual(opened, [`s1 ${JSON.stringify(project)} .duck/reports/a.md`])
   })
 })
