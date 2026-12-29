@@ -316,14 +316,17 @@ describe('reading .duck/ through the workspace-files Remote', () => {
     assert.equal(reader.address('s1', { root: '/p' }, 'a.md'), 'dsh-resource://file/session/s1/a.md')
   })
   test('the fingerprint tells one refusal from another, so the panel rereads', async () => {
-    const answers = code => ({ workspaceFiles: { stat: () => Promise.resolve(refuse(code)), list: () => Promise.resolve(refuse(code)) } })
-    const print = code => client.host.createReader(answers(code)).signature('s1', { root: '/p' }, signal)
-    assert.notEqual(await print('gateway/internal'), await print('workspace-file/not-found'))
+    const missing = 'workspace-file/not-found'
+    const answers = (stat, list) => ({ workspaceFiles: { stat: () => Promise.resolve(refuse(stat)), list: () => Promise.resolve(refuse(list)) } })
+    const print = (stat, list) => client.host.createReader(answers(stat, list)).signature('s1', { root: '/p' }, signal)
+    assert.notEqual(await print('gateway/internal', missing), await print(missing, missing))
+    assert.notEqual(await print(missing, 'gateway/internal'), await print(missing, missing))
   })
   test('only a missing file is no error; a session dsh does not find is one', async () => {
     const answers = code => ({ workspaceFiles: { read: () => Promise.resolve(refuse(code)), list: () => Promise.resolve(refuse(code)) } })
     const load = code => client.host.createReader(answers(code)).load('s1', { root: '/p' }, signal)
     assert.equal((await load('workspace-file/not-found')).errors.length, 0)
+    assert.equal((await load('workspace-file/not-directory')).errors.length, 0)
     const lost = await load('gateway/lookup-not-found')
     assert.equal(lost.errors.length, 5)
     assert.equal(lost.configUnread, true)

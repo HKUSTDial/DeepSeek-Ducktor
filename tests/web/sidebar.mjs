@@ -15,6 +15,8 @@
 // Needs playwright-core and a Chromium build (none are dependencies of this package):
 //   PLAYWRIGHT_CORE  directory of an installed playwright-core package
 //   CHROMIUM         Chromium or chrome-headless-shell executable
+// `report` also needs:
+//   REPORT_TEXT      text of the first report that dsh must show after the click
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, join } from 'node:path'
