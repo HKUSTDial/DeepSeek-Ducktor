@@ -48,6 +48,12 @@ try {
     await notice.first().click()
     await page.waitForTimeout(800)
   }
+  // Online without an account or key, dsh 0.4 puts its sign-in dialog over the page.
+  const signIn = page.getByRole('dialog').filter({ hasText: 'API Key' })
+  if (await signIn.count() > 0) {
+    await page.keyboard.press('Escape')
+    await signIn.first().waitFor({ state: 'hidden', timeout: 5000 })
+  }
   await page.getByText(name, { exact: true }).first().hover()
   await page.getByRole('button', { name: `在“${name}”中新建会话` }).click({ force: true })
   await page.waitForTimeout(1500)
